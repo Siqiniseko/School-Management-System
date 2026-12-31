@@ -1,8 +1,7 @@
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
-from datetime import datetime, date, time
+from timeutils import local_now
 from werkzeug.security import generate_password_hash, check_password_hash
-import json
 
 db = SQLAlchemy()
 
@@ -12,15 +11,16 @@ class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False)
-    password_hash = db.Column(db.String(200), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False)
     full_name = db.Column(db.String(100), nullable=False)
     phone = db.Column(db.String(20))
     address = db.Column(db.Text)
     profile_picture = db.Column(db.String(200))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=local_now)
     is_active = db.Column(db.Boolean, default=True)
     email_notifications = db.Column(db.Boolean, default=True)
+    last_login = db.Column(db.DateTime)
     
     # Relationships
     teacher_profile = db.relationship('Teacher', backref='user', uselist=False)
@@ -50,6 +50,9 @@ class Teacher(db.Model):
     classes = db.relationship('Class', backref='teacher', lazy='dynamic')
     assignments = db.relationship('Assignment', backref='teacher', lazy='dynamic')
     timetable_entries = db.relationship('TimetableEntry', backref='teacher', lazy='dynamic')
+    class_subjects = db.relationship('ClassSubject', backref='teacher', lazy='dynamic')
+    virtual_classes = db.relationship('VirtualClass', backref='teacher', lazy='dynamic')
+    parent_messages = db.relationship('ParentTeacherMessage', backref='teacher', lazy='dynamic')
 
 class Learner(db.Model):
     __tablename__ = 'learners'
@@ -69,6 +72,7 @@ class Learner(db.Model):
     fee_records = db.relationship('Fee', backref='learner', lazy='dynamic')
     grades = db.relationship('Grade', backref='learner', lazy='dynamic')
     submissions = db.relationship('Submission', backref='learner', lazy='dynamic')
+    parent_teacher_messages = db.relationship('ParentTeacherMessage', backref='learner', lazy='dynamic')
 
 class Parent(db.Model):
     __tablename__ = 'parents'
@@ -98,6 +102,7 @@ class Class(db.Model):
     subjects = db.relationship('ClassSubject', backref='class_', lazy='dynamic')
     timetable_entries = db.relationship('TimetableEntry', backref='class_', lazy='dynamic')
     assignments = db.relationship('Assignment', backref='class_', lazy='dynamic')
+    virtual_classes = db.relationship('VirtualClass', backref='class_', lazy='dynamic')
 
 class Subject(db.Model):
     __tablename__ = 'subjects'
@@ -113,6 +118,8 @@ class Subject(db.Model):
     teachers = db.relationship('TeacherSubject', backref='subject', lazy='dynamic')
     timetable_entries = db.relationship('TimetableEntry', backref='subject', lazy='dynamic')
     assignments = db.relationship('Assignment', backref='subject', lazy='dynamic')
+    grades = db.relationship('Grade', backref='subject', lazy='dynamic')
+    virtual_classes = db.relationship('VirtualClass', backref='subject', lazy='dynamic')
 
 class ClassSubject(db.Model):
     __tablename__ = 'class_subjects'
@@ -153,7 +160,7 @@ class Assignment(db.Model):
     class_id = db.Column(db.Integer, db.ForeignKey('classes.id'))
     subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id'))
     teacher_id = db.Column(db.Integer, db.ForeignKey('teachers.id'))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=local_now)
     due_date = db.Column(db.DateTime, nullable=False)
     max_score = db.Column(db.Float, default=100.0)
     weight = db.Column(db.Float, default=1.0)
@@ -172,7 +179,7 @@ class Submission(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     assignment_id = db.Column(db.Integer, db.ForeignKey('assignments.id'))
     learner_id = db.Column(db.Integer, db.ForeignKey('learners.id'))
-    submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
+    submitted_at = db.Column(db.DateTime, default=local_now)
     files = db.Column(db.Text)  # JSON array of file paths
     comments = db.Column(db.Text)
     score = db.Column(db.Float)
@@ -182,6 +189,8 @@ class Submission(db.Model):
     status = db.Column(db.String(20), default='submitted')  # draft, submitted, graded, returned
     is_late = db.Column(db.Boolean, default=False)
     plagiarism_score = db.Column(db.Float)
+    
+    grade_record = db.relationship('Grade', backref='submission', uselist=False)
 
 class Attendance(db.Model):
     __tablename__ = 'attendance'
@@ -192,7 +201,7 @@ class Attendance(db.Model):
     date = db.Column(db.Date, nullable=False)
     status = db.Column(db.String(20))  # present, absent, late, excused
     marked_by = db.Column(db.Integer, db.ForeignKey('users.id'))
-    marked_at = db.Column(db.DateTime, default=datetime.utcnow)
+    marked_at = db.Column(db.DateTime, default=local_now)
     remarks = db.Column(db.Text)
     period = db.Column(db.Integer)  # For period-wise attendance
 
@@ -210,11 +219,21 @@ class Fee(db.Model):
     payment_method = db.Column(db.String(50))
     transaction_id = db.Column(db.String(100))
     recorded_by = db.Column(db.Integer, db.ForeignKey('users.id'))
-    recorded_at = db.Column(db.DateTime, default=datetime.utcnow)
+    recorded_at = db.Column(db.DateTime, default=local_now)
     academic_year = db.Column(db.String(10))
     term = db.Column(db.String(20))
     receipt_number = db.Column(db.String(50), unique=True)
     payment_proof = db.Column(db.String(200))  # File path for payment proof
+    
+    transactions = db.relationship('PaymentTransaction', backref='fee', lazy='dynamic')
+    
+    @property
+    def outstanding(self):
+        return round(max(0, self.amount - (self.paid_amount or 0)), 2)
+    
+    @property
+    def is_overdue(self):
+        return bool(self.outstanding and self.due_date and self.due_date < local_now().date())
 
 class Grade(db.Model):
     __tablename__ = 'grades'
@@ -230,9 +249,14 @@ class Grade(db.Model):
     academic_year = db.Column(db.String(10))
     date = db.Column(db.Date)
     recorded_by = db.Column(db.Integer, db.ForeignKey('users.id'))
-    recorded_at = db.Column(db.DateTime, default=datetime.utcnow)
+    recorded_at = db.Column(db.DateTime, default=local_now)
     remarks = db.Column(db.Text)
     grade_letter = db.Column(db.String(2))
+    submission_id = db.Column(db.Integer, db.ForeignKey('submissions.id'), unique=True)
+    
+    @property
+    def percentage(self):
+        return round(self.score / self.max_score * 100, 1) if self.max_score else 0
 
 class Notification(db.Model):
     __tablename__ = 'notifications'
@@ -244,12 +268,22 @@ class Notification(db.Model):
     target_role = db.Column(db.String(20))
     target_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=local_now)
     expiry_date = db.Column(db.Date)
     is_active = db.Column(db.Boolean, default=True)
     is_read = db.Column(db.Boolean, default=False)
     read_at = db.Column(db.DateTime)
     email_sent = db.Column(db.Boolean, default=False)
+
+class NotificationRead(db.Model):
+    """Who has read which notification (one notice can go to a whole role)"""
+    __tablename__ = 'notification_reads'
+    __table_args__ = (db.UniqueConstraint('notification_id', 'user_id'),)
+    
+    id = db.Column(db.Integer, primary_key=True)
+    notification_id = db.Column(db.Integer, db.ForeignKey('notifications.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    read_at = db.Column(db.DateTime, default=local_now)
 
 class Message(db.Model):
     __tablename__ = 'messages'
@@ -259,7 +293,7 @@ class Message(db.Model):
     receiver_id = db.Column(db.Integer, db.ForeignKey('users.id'))
     subject = db.Column(db.String(200))
     content = db.Column(db.Text)
-    sent_at = db.Column(db.DateTime, default=datetime.utcnow)
+    sent_at = db.Column(db.DateTime, default=local_now)
     is_read = db.Column(db.Boolean, default=False)
     read_at = db.Column(db.DateTime)
     parent_message_id = db.Column(db.Integer, db.ForeignKey('messages.id'))  # For replies
@@ -276,7 +310,7 @@ class ParentTeacherMessage(db.Model):
     learner_id = db.Column(db.Integer, db.ForeignKey('learners.id'))
     subject = db.Column(db.String(200))
     message = db.Column(db.Text)
-    sent_at = db.Column(db.DateTime, default=datetime.utcnow)
+    sent_at = db.Column(db.DateTime, default=local_now)
     sent_by = db.Column(db.String(20))  # 'parent' or 'teacher'
     is_read = db.Column(db.Boolean, default=False)
     meeting_requested = db.Column(db.Boolean, default=False)
@@ -290,7 +324,7 @@ class Report(db.Model):
     title = db.Column(db.String(200))
     report_type = db.Column(db.String(50))  # academic, attendance, financial, behavior
     generated_by = db.Column(db.Integer, db.ForeignKey('users.id'))
-    generated_at = db.Column(db.DateTime, default=datetime.utcnow)
+    generated_at = db.Column(db.DateTime, default=local_now)
     parameters = db.Column(db.Text)  # JSON of report parameters
     file_path = db.Column(db.String(200))
     format = db.Column(db.String(10))  # PDF, Excel, CSV
@@ -303,10 +337,8 @@ class AnalyticsCache(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     cache_key = db.Column(db.String(200), unique=True)
     data = db.Column(db.Text)  # JSON data
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=local_now)
     expires_at = db.Column(db.DateTime)
-
-    # Add these to your existing models.py
 
 class MobileDevice(db.Model):
     __tablename__ = 'mobile_devices'
@@ -316,7 +348,7 @@ class MobileDevice(db.Model):
     device_token = db.Column(db.String(255))
     device_type = db.Column(db.String(20))  # ios, android
     app_version = db.Column(db.String(20))
-    last_active = db.Column(db.DateTime, default=datetime.utcnow)
+    last_active = db.Column(db.DateTime, default=local_now)
     is_active = db.Column(db.Boolean, default=True)
     push_enabled = db.Column(db.Boolean, default=True)
 
@@ -326,7 +358,7 @@ class SMSNotification(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     recipient_phone = db.Column(db.String(20))
     message = db.Column(db.Text)
-    sent_at = db.Column(db.DateTime, default=datetime.utcnow)
+    sent_at = db.Column(db.DateTime, default=local_now)
     status = db.Column(db.String(20))  # pending, sent, delivered, failed
     message_id = db.Column(db.String(100))
     notification_type = db.Column(db.String(50))
@@ -346,11 +378,15 @@ class PaymentTransaction(db.Model):
     status = db.Column(db.String(20))  # pending, completed, failed, refunded
     payment_gateway = db.Column(db.String(50))
     gateway_response = db.Column(db.Text)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=local_now)
     completed_at = db.Column(db.DateTime)
     receipt_url = db.Column(db.String(255))
     refund_amount = db.Column(db.Float, default=0.0)
     refund_reason = db.Column(db.Text)
+    reference = db.Column(db.String(100))  # bank reference for EFT/cash
+    proof_file = db.Column(db.String(200))
+    
+    user = db.relationship('User')
 
 class VirtualClass(db.Model):
     __tablename__ = 'virtual_classes'
@@ -370,7 +406,7 @@ class VirtualClass(db.Model):
     recurrence = db.Column(db.String(50))  # once, daily, weekly
     platform = db.Column(db.String(50))  # zoom, google_meet
     recording_url = db.Column(db.String(500))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=local_now)
     is_active = db.Column(db.Boolean, default=True)
     
     attendees = db.relationship('VirtualClassAttendee', backref='virtual_class', lazy='dynamic')
@@ -394,7 +430,7 @@ class PlagiarismCheck(db.Model):
     submission_id = db.Column(db.Integer, db.ForeignKey('submissions.id'))
     similarity_score = db.Column(db.Float)
     matched_sources = db.Column(db.Text)  # JSON array of sources
-    checked_at = db.Column(db.DateTime, default=datetime.utcnow)
+    checked_at = db.Column(db.DateTime, default=local_now)
     ai_generated_probability = db.Column(db.Float)
     detailed_report = db.Column(db.Text)
     status = db.Column(db.String(20))  # pending, completed, failed
@@ -420,5 +456,5 @@ class StudentPrediction(db.Model):
     predicted_value = db.Column(db.Float)
     confidence = db.Column(db.Float)
     factors = db.Column(db.Text)  # JSON
-    generated_at = db.Column(db.DateTime, default=datetime.utcnow)
+    generated_at = db.Column(db.DateTime, default=local_now)
     model_version = db.Column(db.String(50))

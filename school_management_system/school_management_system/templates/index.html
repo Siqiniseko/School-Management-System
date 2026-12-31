@@ -389,7 +389,7 @@
     <!-- Navigation -->
     <nav class="navbar navbar-expand-lg">
         <div class="container">
-            <a class="navbar-brand" href="#">
+            <a class="navbar-brand" href="{{ url_for('index') }}">
                 <i class="fas fa-school"></i> SA School Management
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
@@ -465,7 +465,7 @@
                             <i class="fas fa-chart-line"></i>
                         </div>
                         <h3>Advanced Analytics</h3>
-                        <p>AI-powered insights and predictive analytics to track student performance and identify at-risk learners.</p>
+                        <p>Early-warning analytics to track student performance and identify at-risk learners.</p>
                     </div>
                 </div>
                 <div class="col-md-4">
@@ -474,7 +474,7 @@
                             <i class="fas fa-video"></i>
                         </div>
                         <h3>Virtual Classrooms</h3>
-                        <p>Integrated Zoom and Google Meet for seamless online learning experiences.</p>
+                        <p>Jitsi, Zoom and Google Meet support for seamless online learning experiences.</p>
                     </div>
                 </div>
                 <div class="col-md-4">
@@ -483,7 +483,7 @@
                             <i class="fas fa-credit-card"></i>
                         </div>
                         <h3>Secure Payments</h3>
-                        <p>Integrated payment gateways for easy fee collection with Stripe and PayPal.</p>
+                        <p>EFT with proof of payment, plus optional Stripe and PayPal.</p>
                     </div>
                 </div>
                 <div class="col-md-4">
@@ -491,8 +491,8 @@
                         <div class="feature-icon">
                             <i class="fas fa-shield-alt"></i>
                         </div>
-                        <h3>Plagiarism Detection</h3>
-                        <p>AI-powered plagiarism checker to ensure academic integrity in submissions.</p>
+                        <h3>Similarity Checking</h3>
+                        <p>Compares submissions within a class to help teachers spot copied work.</p>
                     </div>
                 </div>
                 <div class="col-md-4">
@@ -661,12 +661,6 @@
                 <div class="col-md-4">
                     <h5>SA School Management</h5>
                     <p>Empowering South African education through innovative technology solutions.</p>
-                    <div class="social-links mt-3">
-                        <a href="#"><i class="fab fa-facebook"></i></a>
-                        <a href="#"><i class="fab fa-twitter"></i></a>
-                        <a href="#"><i class="fab fa-linkedin"></i></a>
-                        <a href="#"><i class="fab fa-instagram"></i></a>
-                    </div>
                 </div>
                 <div class="col-md-2">
                     <h5>Quick Links</h5>
@@ -686,18 +680,13 @@
                     </ul>
                 </div>
                 <div class="col-md-3">
-                    <h5>Newsletter</h5>
-                    <p>Subscribe to our newsletter for updates</p>
-                    <form class="mt-2">
-                        <div class="input-group">
-                            <input type="email" class="form-control" placeholder="Your email">
-                            <button class="btn btn-primary" type="submit">Subscribe</button>
-                        </div>
-                    </form>
+                    <h5>Portal</h5>
+                    <p>Already have an account?</p>
+                    <a class="btn btn-primary" href="{{ url_for('login') }}">Log in</a>
                 </div>
             </div>
             <div class="footer-bottom">
-                <p>&copy; 2024 SA School Management System. All rights reserved. Made with ❤️ in South Africa.</p>
+                <p>&copy; {{ current_year }} SA School Management System. All rights reserved. Made with ❤️ in South Africa.</p>
             </div>
         </div>
     </footer>
@@ -705,7 +694,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         // Smooth scrolling for anchor links
-        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+        document.querySelectorAll('a[href^="#"]:not([href="#"])').forEach(anchor => {
             anchor.addEventListener('click', function (e) {
                 e.preventDefault();
                 const target = document.querySelector(this.getAttribute('href'));
@@ -731,4 +720,4 @@
         });
     </script>
 </body>
-</html>
+</html>

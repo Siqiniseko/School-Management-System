@@ -1,0 +1,103 @@
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro stat(label, value, note='', kind='') %}
+<div class="stat-card {{ kind }}">
+    <div class="stat-label">{{ label }}</div>
+    <div class="stat-value">{{ value }}</div>
+    {% if note %}<div class="small text-muted">{{ note }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro input(name, label, value='', type='text', required=true, attrs='', help='') %}
+<div class="mb-3">
+    <label class="form-label" for="f_{{ name }}">{{ label }}{% if not required %} <span class="text-muted small">(optional)</span>{% endif %}</label>
+    <input class="form-control" id="f_{{ name }}" type="{{ type }}" name="{{ name }}" value="{{ value if value is not none else '' }}"
+           {{ 'required' if required }} {{ attrs|safe }}>
+    {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro textarea(name, label, value='', required=true, rows=3) %}
+<div class="mb-3">
+    <label class="form-label" for="f_{{ name }}">{{ label }}{% if not required %} <span class="text-muted small">(optional)</span>{% endif %}</label>
+    <textarea class="form-control" id="f_{{ name }}" name="{{ name }}" rows="{{ rows }}" {{ 'required' if required }}>{{ value or '' }}</textarea>
+</div>
+{% endmacro %}
+
+{# options: a list of (value, label) pairs #}
+{% macro select(name, label, options, selected=None, required=true, blank='') %}
+<div class="mb-3">
+    <label class="form-label" for="f_{{ name }}">{{ label }}{% if not required %} <span class="text-muted small">(optional)</span>{% endif %}</label>
+    <select class="form-select" id="f_{{ name }}" name="{{ name }}" {{ 'required' if required }}>
+        {% if blank %}<option value="">{{ blank }}</option>{% endif %}
+        {% for value, text in options %}<option value="{{ value }}" {{ 'selected' if value == selected }}>{{ text }}</option>{% endfor %}
+    </select>
+</div>
+{% endmacro %}
+
+{% macro empty(text) %}<p class="text-muted text-center py-4 mb-0">{{ text }}</p>{% endmacro %}
+
+{% macro status(value) %}
+{% set colours = {'paid': 'success', 'completed': 'success', 'confirmed': 'success', 'present': 'success', 'partial': 'warning',
+                  'pending': 'warning', 'requested': 'warning', 'late': 'warning', 'excused': 'warning'} %}
+<span class="badge badge-{{ colours.get(value, 'danger') }}">{{ (value or '-')|title }}</span>
+{% endmacro %}
+
+{% macro fee_status(fee) %}{{ status('overdue' if fee.is_overdue else fee.status) }}{% endmacro %}
+
+{% macro notices(rows) %}
+<div class="content-card">
+    <div class="card-header d-flex justify-content-between"><h5>Notices</h5><a class="small" href="{{ url_for('view_notifications') }}">View all</a></div>
+    <div class="card-body">
+        {% for n in rows %}
+        <div class="{{ 'border-top pt-3 mt-3' if not loop.first }}">
+            <div class="d-flex justify-content-between gap-2"><strong>{{ n.title }}</strong><small class="text-muted text-nowrap">{{ n.created_at.strftime('%d %b') }}</small></div>
+            <div class="small">{{ n.message }}</div>
+        </div>
+        {% else %}{{ empty('No notices') }}{% endfor %}
+    </div>
+</div>
+{% endmacro %}
+
+{% macro todo(rows) %}
+{% for r in rows %}
+<div class="alert alert-{{ 'danger alert-important' if r.priority == 'high' else 'warning' }} d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+    <span>{{ r.message }}</span><a class="btn btn-sm btn-outline-dark" href="{{ url_for(r.endpoint) }}">{{ r.action }}</a>
+</div>
+{% endfor %}
+{% endmacro %}
+
+{% macro lessons_card(lessons, show_class) %}
+<div class="content-card">
+    <div class="card-header d-flex justify-content-between"><h5>Today's lessons</h5><a class="small" href="{{ url_for('view_timetable') }}">Timetable</a></div>
+    <div class="card-body p-0">
+        {% if lessons %}
+        <div class="table-responsive"><table class="table">
+            {% for e in lessons %}
+            <tr><td class="text-nowrap">{{ e.start_time.strftime('%H:%M') }}–{{ e.end_time.strftime('%H:%M') }}</td>
+                <td><strong>{{ e.subject.name }}</strong><br><small class="text-muted">{{ e.class_.name if show_class else e.teacher.user.full_name }}</small></td>
+                <td>{{ 'Room ' ~ e.room if e.room else '' }}</td></tr>
+            {% endfor %}
+        </table></div>
+        {% else %}{{ empty('No lessons today') }}{% endif %}
+    </div>
+</div>
+{% endmacro %}
+
+{% macro marks_table(grades, show_learner=false, can_delete=false) %}
+{% if grades %}
+<div class="table-responsive"><table class="table">
+    <thead><tr>{% if show_learner %}<th>Learner</th>{% endif %}<th>Subject</th><th>Assessment</th><th>Mark</th><th>%</th><th>Date</th><th>Remarks</th>{% if can_delete %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for g in grades %}
+    <tr>{% if show_learner %}<td>{{ g.learner.user.full_name }}</td>{% endif %}
+        <td>{{ g.subject.name }}</td><td>{{ (g.assessment_type or '-')|title }}</td>
+        <td class="text-nowrap">{{ '%g'|format(g.score) }}/{{ '%g'|format(g.max_score) }}</td>
+        <td><span class="badge badge-{{ 'success' if g.percentage >= 60 else 'warning' if g.percentage >= 40 else 'danger' }}">{{ g.percentage }}% {{ g.grade_letter or '' }}</span></td>
+        <td class="text-nowrap">{{ g.date.strftime('%d %b %Y') if g.date else '-' }}</td><td>{{ g.remarks or '' }}</td>
+        {% if can_delete %}<td>{% if not g.submission_id and (current_user.role == 'admin' or g.recorded_by == current_user.id) %}
+            <form method="post" action="{{ url_for('manage.delete_mark', grade_id=g.id) }}" data-confirm="Delete this mark?">{{ csrf() }}<button class="btn btn-sm btn-outline-danger" aria-label="Delete mark"><i class="fas fa-trash"></i></button></form>{% endif %}</td>{% endif %}</tr>
+    {% endfor %}
+    </tbody></table></div>
+{% else %}{{ empty('No marks yet') }}{% endif %}
+{% endmacro %}

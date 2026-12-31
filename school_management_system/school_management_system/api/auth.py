@@ -1,8 +1,8 @@
 from flask_restful import Resource, reqparse
-from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required, get_jwt_identity
+from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required
+from api.common import api_user
 from models import db, User, Learner, Teacher, Parent, MobileDevice
-from werkzeug.security import check_password_hash
-from datetime import timedelta
+from timeutils import local_now
 
 class MobileAuthResource(Resource):
     def post(self):
@@ -33,25 +33,27 @@ class MobileAuthResource(Resource):
                 device = MobileDevice(
                     user_id=user.id,
                     device_token=args['device_token'],
-                    device_type=args.get('device_type', 'unknown'),
-                    app_version=args.get('app_version', '1.0')
+                    device_type=args.get('device_type') or 'unknown',
+                    app_version=args.get('app_version') or '1.0'
                 )
                 db.session.add(device)
             else:
-                device.last_active = datetime.utcnow()
+                device.last_active = local_now()
             db.session.commit()
+        
+        user.last_login = local_now()
+        db.session.commit()
         
         # Create tokens
         access_token = create_access_token(
-            identity=user.id,
+            identity=str(user.id),
             additional_claims={
                 'username': user.username,
                 'role': user.role,
                 'full_name': user.full_name
-            },
-            expires_delta=timedelta(days=7)  # Longer expiry for mobile
+            }
         )
-        refresh_token = create_refresh_token(identity=user.id)
+        refresh_token = create_refresh_token(identity=str(user.id))
         
         # Get user profile based on role
         profile = self.get_user_profile(user)
@@ -109,20 +111,15 @@ class MobileAuthResource(Resource):
 class TokenRefreshResource(Resource):
     @jwt_required(refresh=True)
     def post(self):
-        current_user_id = get_jwt_identity()
-        user = User.query.get(current_user_id)
-        
-        if not user:
-            return {'error': 'User not found'}, 404
+        user = api_user()
         
         new_access_token = create_access_token(
-            identity=user.id,
+            identity=str(user.id),
             additional_claims={
                 'username': user.username,
                 'role': user.role,
                 'full_name': user.full_name
-            },
-            expires_delta=timedelta(days=7)
+            }
         )
         
         return {'access_token': new_access_token}, 200

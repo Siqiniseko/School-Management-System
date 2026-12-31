@@ -1,0 +1,11 @@
+{% extends "email/base.html" %}
+
+{% block title %}New message{% endblock %}
+
+{% block content %}
+<h2>New message from {{ sender.full_name }}</h2>
+<p>Dear {{ receiver.full_name }},</p>
+<p><strong>{{ message.subject }}</strong></p>
+<p>{{ message.content }}</p>
+<a href="{{ url_for('view_messages', _external=True) }}" class="button">Reply in the portal</a>
+{% endblock %}

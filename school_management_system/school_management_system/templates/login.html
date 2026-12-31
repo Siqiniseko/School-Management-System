@@ -15,7 +15,8 @@
                 <div class="card-body p-4">
                     <h5 class="text-center mb-4">Sign in to access your portal</h5>
                     
-                    <form method="POST" action="{{ url_for('login') }}">
+                    <form method="POST" action="{{ url_for('login', next=request.args.get('next')) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div class="mb-3">
                             <label for="username" class="form-label">Username</label>
                             <div class="input-group">
@@ -30,7 +31,7 @@
                             <div class="input-group">
                                 <span class="input-group-text"><i class="fas fa-lock"></i></span>
                                 <input type="password" class="form-control" id="password" name="password" 
-                                       placeholder="••••••••" required>
+                                       autocomplete="current-password" required>
                             </div>
                         </div>
                         
@@ -41,36 +42,18 @@
                         </div>
                     </form>
                     
+                    {% if demo_mode %}
                     <hr class="my-4">
-                    
                     <h6 class="text-center mb-3">Quick Demo Access</h6>
-                    <div class="row g-2">
-                        <div class="col-4">
-                            <button class="btn btn-outline-primary w-100 demo-login" data-role="admin">
-                                <i class="fas fa-user-shield"></i> Admin
-                            </button>
-                        </div>
-                        <div class="col-4">
-                            <button class="btn btn-outline-success w-100 demo-login" data-role="teacher">
-                                <i class="fas fa-chalkboard-teacher"></i> Teacher
-                            </button>
-                        </div>
-                        <div class="col-4">
-                            <button class="btn btn-outline-info w-100 demo-login" data-role="learner">
-                                <i class="fas fa-user-graduate"></i> Learner
-                            </button>
-                        </div>
-                        <div class="col-6">
-                            <button class="btn btn-outline-warning w-100 demo-login" data-role="parent">
-                                <i class="fas fa-users"></i> Parent
-                            </button>
-                        </div>
-                        <div class="col-6">
-                            <button class="btn btn-outline-secondary w-100 demo-login" data-role="accountant">
-                                <i class="fas fa-calculator"></i> Accountant
-                            </button>
-                        </div>
-                    </div>
+                    <form method="POST" action="{{ url_for('login') }}" class="row g-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="col-6"><button class="btn btn-outline-primary w-100" name="role" value="admin"><i class="fas fa-user-shield"></i> Admin</button></div>
+                        <div class="col-6"><button class="btn btn-outline-success w-100" name="role" value="teacher"><i class="fas fa-chalkboard-teacher"></i> Teacher</button></div>
+                        <div class="col-6"><button class="btn btn-outline-info w-100" name="role" value="learner"><i class="fas fa-user-graduate"></i> Learner</button></div>
+                        <div class="col-6"><button class="btn btn-outline-warning w-100" name="role" value="parent"><i class="fas fa-users"></i> Parent</button></div>
+                        <div class="col-6"><button class="btn btn-outline-secondary w-100" name="role" value="accountant"><i class="fas fa-calculator"></i> Accountant</button></div>
+                    </form>
+                    {% endif %}
                 </div>
                 <div class="card-footer text-center text-muted py-3">
                     <small>Made with Replit</small>
@@ -80,23 +63,4 @@
     </div>
 </div>
 
-<script>
-document.querySelectorAll('.demo-login').forEach(button => {
-    button.addEventListener('click', function() {
-        const role = this.dataset.role;
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = "{{ url_for('login') }}";
-        
-        const roleInput = document.createElement('input');
-        roleInput.type = 'hidden';
-        roleInput.name = 'role';
-        roleInput.value = role;
-        
-        form.appendChild(roleInput);
-        document.body.appendChild(form);
-        form.submit();
-    });
-});
-</script>
 {% endblock %}

@@ -1,0 +1,10 @@
+# Install only what you use. Each one also needs its keys in .env.
+stripe>=7.8            # card payments
+paypalrestsdk>=1.13    # PayPal
+twilio>=8.5            # SMS
+africastalking>=1.2    # SMS
+google-api-python-client>=2.95   # Google Meet
+google-auth-oauthlib>=1.0        # Google Meet
+psycopg2-binary>=2.9   # PostgreSQL instead of SQLite
+gunicorn>=21           # production server (Linux)
+pytest>=8              # tests

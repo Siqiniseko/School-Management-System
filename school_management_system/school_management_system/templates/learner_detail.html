@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ learner.user.full_name }}{% endblock %}
+{% block page_title %}{{ learner.user.full_name }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between flex-wrap gap-2 mb-3"><div class="text-muted">{{ learner.student_number }} · {{ learner.class_.name if learner.class_ else 'No class' }}{% if learner.parent %} · Parent: {{ learner.parent.user.full_name }}{{ ' (' ~ learner.parent.user.phone ~ ')' if learner.parent.user.phone }}{% endif %}</div>
+<a class="btn btn-sm btn-primary" href="{{ url_for('generate_academic_report', learner_id=learner.id) }}">Report card (PDF)</a></div>
+{% if learner.medical_conditions %}<div class="alert alert-warning alert-important"><strong>Medical:</strong> {{ learner.medical_conditions }}{{ '. Emergency contact: ' ~ learner.emergency_contact if learner.emergency_contact }}</div>{% endif %}
+<div class="stats-grid">{{ m.stat('Attendance', (counts.present / total * 100)|round|int ~ '%' if total else '-', counts.present ~ ' of ' ~ total ~ ' days', 'success') }}{{ m.stat('Absent', counts.absent, kind='danger') }}{{ m.stat('Late', counts.late, kind='warning') }}
+{% if current_user.role != 'parent' %}<div class="stat-card"><div class="stat-label">Dropout risk</div><div class="stat-value" id="risk">…</div><div class="small text-muted" id="riskWhy"></div></div>{% endif %}
+<div class="stat-card"><div class="stat-label">Expected next mark</div><div class="stat-value" id="next">…</div><div class="small text-muted" id="nextWhy"></div></div></div>
+<div class="row"><div class="col-lg-8"><div class="content-card"><div class="card-header"><h5>Marks</h5></div><div class="card-body p-0">{{ m.marks_table(grades) }}</div></div></div>
+<div class="col-lg-4">{% if fees %}<div class="content-card"><div class="card-header"><h5>Fees</h5></div><table class="table">{% for f in fees %}<tr><td>{{ f.fee_type }}</td><td>{{ f.outstanding|money }} left</td><td>{{ m.fee_status(f) }}</td></tr>{% endfor %}</table></div>{% endif %}
+<div class="content-card"><div class="card-header"><h5>Recent attendance</h5></div>{% if records %}<table class="table">{% for a in records %}<tr><td>{{ a.date.strftime('%a %d %b') }}</td><td>{{ m.status(a.status) }}</td><td>{{ a.remarks or '' }}</td></tr>{% endfor %}</table>{% else %}{{ m.empty('No records') }}{% endif %}</div></div></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const show = async (kind, box, why, render) => {
+    if (!document.getElementById(box)) return;
+    try {
+        const { prediction } = await api(`/api/analytics/predict/${kind}/{{ learner.id }}`);
+        const [value, note] = render(prediction);
+        document.getElementById(box).textContent = value;
+        document.getElementById(why).textContent = note;
+    } catch (error) { document.getElementById(box).textContent = '-'; document.getElementById(why).textContent = error.message; }
+};
+show('performance', 'next', 'nextWhy', p => [p.predicted_score + '%', p.method === 'model' ? 'Estimate from the trained model' : 'Estimate from recent marks']);
+show('dropout', 'risk', 'riskWhy', p => [p.risk_level, p.factors.map(f => f.factor).join(', ') || 'No warning signs']);
+</script>
+{% endblock %}

@@ -1,491 +1,106 @@
 {% extends "base.html" %}
-
-{% block title %}Analytics Dashboard - School Management{% endblock %}
-
-{% block extra_css %}
-<link href="https://cdn.jsdelivr.net/npm/apexcharts@3.35.0/dist/apexcharts.min.css" rel="stylesheet">
-{% endblock %}
-
+{% import "_macros.html" as m with context %}
+{% block title %}Analytics{% endblock %}
+{% block page_title %}Analytics{% endblock %}
 {% block content %}
-<div class="container-fluid">
-    <div class="d-sm-flex align-items-center justify-content-between mb-4">
-        <h1 class="h3 mb-0 text-gray-800">
-            <i class="fas fa-chart-line"></i> Advanced Analytics
-        </h1>
-        <div>
-            <button class="btn btn-primary" onclick="refreshAnalytics()">
-                <i class="fas fa-sync-alt"></i> Refresh
-            </button>
-            <button class="btn btn-success" onclick="exportAnalytics()">
-                <i class="fas fa-download"></i> Export
-            </button>
-        </div>
-    </div>
-
-    <!-- Overview Cards -->
-    <div class="row mb-4" id="overviewCards"></div>
-
-    <!-- Performance Metrics -->
-    <div class="row">
-        <div class="col-lg-8">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Academic Performance Trends</h6>
-                </div>
-                <div class="card-body">
-                    <div id="performanceChart" style="height: 350px;"></div>
-                </div>
-            </div>
-        </div>
-        <div class="col-lg-4">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Grade Distribution</h6>
-                </div>
-                <div class="card-body">
-                    <div id="gradeDistributionChart" style="height: 350px;"></div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Attendance Analytics -->
-    <div class="row">
-        <div class="col-lg-6">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Attendance Heatmap</h6>
-                </div>
-                <div class="card-body">
-                    <div id="attendanceHeatmap" style="height: 300px;"></div>
-                </div>
-            </div>
-        </div>
-        <div class="col-lg-6">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Attendance by Day</h6>
-                </div>
-                <div class="card-body">
-                    <div id="attendanceByDayChart" style="height: 300px;"></div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Financial Analytics -->
-    <div class="row">
-        <div class="col-lg-7">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Fee Collection Trends</h6>
-                </div>
-                <div class="card-body">
-                    <div id="feeCollectionChart" style="height: 300px;"></div>
-                </div>
-            </div>
-        </div>
-        <div class="col-lg-5">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Outstanding Fees by Grade</h6>
-                </div>
-                <div class="card-body">
-                    <div id="outstandingFeesChart" style="height: 300px;"></div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Engagement Metrics -->
-    <div class="row">
-        <div class="col-lg-12">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Teacher Activity & Engagement</h6>
-                </div>
-                <div class="card-body">
-                    <div id="teacherActivityChart" style="height: 350px;"></div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Recommendations -->
-    <div class="row">
-        <div class="col-lg-12">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">
-                        <i class="fas fa-lightbulb"></i> AI-Powered Recommendations
-                    </h6>
-                </div>
-                <div class="card-body" id="recommendationsList">
-                    <div class="text-center">
-                        <div class="spinner-border text-primary" role="status">
-                            <span class="visually-hidden">Loading...</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+{% set finance = current_user.role == 'admin' %}
+<div class="d-flex justify-content-end gap-2 mb-3"><button class="btn btn-outline-primary" onclick="loadAnalytics()"><i class="fas fa-sync-alt"></i> Refresh</button><a class="btn btn-primary" href="{{ url_for('export_analytics') }}"><i class="fas fa-download"></i> Export CSV</a></div>
+<div id="loadError" class="alert alert-danger" role="alert" hidden></div>
+<div class="stats-grid" id="overviewCards"></div>
+{% macro card(title, id, size='col-lg-6') %}<div class="{{ size }}"><div class="content-card"><div class="card-header"><h5>{{ title }}</h5></div><div class="card-body"><div class="chart-box"><canvas id="{{ id }}" role="img" aria-label="{{ title }}"></canvas></div></div></div></div>{% endmacro %}
+<div class="row">{{ card('Average mark by subject (%)', 'performance', 'col-lg-7') }}{{ card('Marks per band', 'distribution', 'col-lg-5') }}
+{{ card('Attendance by weekday (%)', 'byDay') }}
+<div class="col-lg-6"><div class="content-card"><div class="card-header"><h5>Attendance by class, last 14 days</h5></div><div class="card-body table-responsive" id="heatmap"></div></div></div>
+{% if finance %}{{ card('Fees collected this year (R)', 'collected', 'col-lg-7') }}{{ card('Outstanding fees by grade (R)', 'outstanding', 'col-lg-5') }}{% endif %}
+{{ card('Teacher activity', 'activity', 'col-12') }}</div>
+<div class="content-card"><div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2"><h5>Early warning by class</h5><select class="form-select w-auto" id="riskClass" aria-label="Class" onchange="loadRisk()">{% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+<div class="table-responsive" id="riskTable"></div><div class="card-body small text-muted">Risk is a rule-based score from attendance and marks. Expected marks come from each learner's own trend, or a model once 30 learners have enough marks. Use both as a prompt to check in, not a verdict.{% if finance %} <button class="btn btn-sm btn-outline-secondary" id="train">Retrain model</button> <span id="trainResult"></span>{% endif %}</div></div>
+<div class="content-card"><div class="card-header"><h5>Recommendations</h5></div><div class="card-body" id="recommendations"></div></div>
 {% endblock %}
-
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/apexcharts@3.35.0/dist/apexcharts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
 <script>
-let charts = {};
+const charts = {};
+const COLORS = ['#ef4444', '#f97316', '#f59e0b', '#0ea5e9', '#10b981', '#2563eb'];
+function draw(id, type, labels, datasets, options = {}) {
+    charts[id]?.destroy();
+    charts[id] = new Chart(document.getElementById(id), { type, data: { labels, datasets }, options: {
+        maintainAspectRatio: false,
+        plugins: { legend: { display: type === 'doughnut' || datasets.length > 1, position: 'bottom' } }, ...options } });
+}
+const percent = { scales: { y: { min: 0, max: 100 } } };
 
-// Load all analytics data
 async function loadAnalytics() {
-    try {
-        // Load overview
-        const overview = await fetch('/api/analytics/overview').then(r => r.json());
-        displayOverviewCards(overview);
-        
-        // Load performance metrics
-        const performance = await fetch('/api/analytics/performance').then(r => r.json());
-        renderPerformanceChart(performance);
-        renderGradeDistributionChart(performance.grade_distribution);
-        
-        // Load attendance analytics
-        const attendance = await fetch('/api/analytics/attendance').then(r => r.json());
-        renderAttendanceByDayChart(attendance.by_day);
-        
-        // Load attendance heatmap
-        const heatmapData = await fetch('/api/analytics/heatmap/attendance').then(r => r.json());
-        renderAttendanceHeatmap(heatmapData);
-        
-        // Load financial analytics
-        const financial = await fetch('/api/analytics/financial').then(r => r.json());
-        renderFeeCollectionChart(financial.monthly_trend);
-        renderOutstandingFeesChart(financial.outstanding_by_grade);
-        
-        // Load engagement metrics
-        const engagement = await fetch('/api/analytics/engagement').then(r => r.json());
-        renderTeacherActivityChart(engagement.teacher_activity);
-        
-        // Load recommendations
-        const recommendations = await fetch('/api/analytics/recommendations').then(r => r.json());
-        displayRecommendations(recommendations);
-        
-    } catch (error) {
-        console.error('Error loading analytics:', error);
+    const errorBox = document.getElementById('loadError');
+    errorBox.hidden = true;
+    const load = (url, render) => api(url).then(render);
+    const jobs = [
+        load('/api/analytics/overview', d => {
+            document.getElementById('overviewCards').innerHTML = [['Learners', d.total_learners], ['Learners per teacher', d.learner_teacher_ratio],
+                ['Classes', d.total_classes], ['Active users (30 days)', d.active_users]].map(([label, value]) =>
+                `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value">${value}</div></div>`).join('');
+        }),
+        load('/api/analytics/performance', d => {
+            draw('performance', 'bar', d.subject_performance.map(s => s.subject), [{ label: 'Average', data: d.subject_performance.map(s => s.avg_score), backgroundColor: '#2563eb' }], percent);
+            const bands = ['0-39%', '40-49%', '50-59%', '60-69%', '70-79%', '80-100%'];
+            draw('distribution', 'doughnut', bands, [{ data: bands.map(b => d.grade_distribution[b]), backgroundColor: COLORS }]);
+        }),
+        load('/api/analytics/attendance', d => {
+            const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            draw('byDay', 'bar', d.by_day.map(x => days[x.day]), [{ label: 'Attendance', data: d.by_day.map(x => x.rate), backgroundColor: '#10b981' }], percent);
+        }),
+        load('/api/analytics/heatmap/attendance', renderHeatmap),
+        load('/api/analytics/engagement', d => draw('activity', 'bar', d.teacher_activity.map(t => t.name), [
+            { label: 'Assignments', data: d.teacher_activity.map(t => t.assignments), backgroundColor: '#f59e0b' },
+            { label: 'Marks recorded', data: d.teacher_activity.map(t => t.grades), backgroundColor: '#2563eb' }])),
+        load('/api/analytics/recommendations', rows => {
+            document.getElementById('recommendations').innerHTML = rows.map(r => `<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-bottom py-2">
+                <span><span class="badge badge-${r.priority === 'high' ? 'danger' : 'warning'}">${escapeHtml(r.priority)}</span> ${escapeHtml(r.message)}</span>
+                <a class="btn btn-sm btn-outline-primary" href="${escapeHtml(r.url)}">${escapeHtml(r.action)}</a></div>`).join('') || '<p class="text-muted mb-0">Nothing needs attention.</p>';
+        }),
+        loadRisk(),
+        {% if finance %}load('/api/analytics/financial', d => {
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            draw('collected', 'line', months, [{ label: 'Collected', data: months.map((_, i) => d.monthly_trend[i + 1]), borderColor: '#2563eb', backgroundColor: '#2563eb33', fill: true }]);
+            const grades = Object.keys(d.outstanding_by_grade);
+            draw('outstanding', 'bar', grades.map(g => 'Grade ' + g), [{ label: 'Outstanding', data: grades.map(g => d.outstanding_by_grade[g]), backgroundColor: '#ef4444' }]);
+        }){% endif %}
+    ];
+    const failed = (await Promise.allSettled(jobs)).filter(r => r.status === 'rejected');
+    if (failed.length) {
+        console.error(failed.map(f => f.reason));
+        errorBox.textContent = 'Some figures could not be loaded. Please refresh.';
+        errorBox.hidden = false;
     }
 }
 
-function displayOverviewCards(data) {
-    const html = `
-        <div class="col-xl-3 col-md-6 mb-4">
-            <div class="card border-left-primary shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
-                                Total Learners
-                            </div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">${data.total_learners}</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-user-graduate fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-xl-3 col-md-6 mb-4">
-            <div class="card border-left-success shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
-                                Student-Teacher Ratio
-                            </div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">${data.learner_teacher_ratio}:1</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-chalkboard-teacher fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-xl-3 col-md-6 mb-4">
-            <div class="card border-left-info shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
-                                Classes
-                            </div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">${data.total_classes}</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-door-open fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-xl-3 col-md-6 mb-4">
-            <div class="card border-left-warning shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">
-                                Active Users (30d)
-                            </div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">${data.active_users}</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-users fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `;
-    document.getElementById('overviewCards').innerHTML = html;
+function renderHeatmap(rows) {
+    const box = document.getElementById('heatmap');
+    if (!rows.length) { box.innerHTML = '<p class="text-muted text-center">No registers in the last 14 days</p>'; return; }
+    const dates = [...new Set(rows.map(r => r.date))].sort(), classes = [...new Set(rows.map(r => r.class))].sort();
+    const rate = Object.fromEntries(rows.map(r => [r.class + r.date, r.rate]));
+    box.innerHTML = `<table class="table table-sm"><thead><tr><th>Class</th>${dates.map(d => `<th>${d.slice(8)}/${d.slice(5, 7)}</th>`).join('')}</tr></thead><tbody>${classes.map(c =>
+        `<tr><td class="text-nowrap">${escapeHtml(c)}</td>${dates.map(d => {
+            const v = rate[c + d];
+            return v === undefined ? '<td class="heat">-</td>' : `<td class="heat" style="background: ${v >= 90 ? '#bbf7d0' : v >= 75 ? '#fef08a' : '#fecaca'}">${Math.round(v)}%</td>`;
+        }).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
-function renderPerformanceChart(data) {
-    const options = {
-        series: [{
-            name: 'Average Score',
-            data: data.subject_performance.map(s => s.avg_score)
-        }],
-        chart: {
-            type: 'bar',
-            height: 350,
-            toolbar: { show: false }
-        },
-        plotOptions: {
-            bar: {
-                horizontal: false,
-                columnWidth: '55%',
-                borderRadius: 5
-            }
-        },
-        dataLabels: { enabled: false },
-        xaxis: {
-            categories: data.subject_performance.map(s => s.subject),
-            labels: { rotate: -45 }
-        },
-        yaxis: {
-            title: { text: 'Average Score (%)' },
-            max: 100
-        },
-        title: { text: 'Subject Performance Overview' }
-    };
-    
-    if (charts.performance) charts.performance.destroy();
-    charts.performance = new ApexCharts(document.querySelector('#performanceChart'), options);
-    charts.performance.render();
+async function loadRisk() {
+    const select = document.getElementById('riskClass'), box = document.getElementById('riskTable');
+    if (!select.value) { box.innerHTML = '<p class="text-muted text-center py-4">No classes yet</p>'; return; }
+    const { predictions } = await api('/api/analytics/predict/class/' + select.value);
+    const colour = { High: 'danger', Medium: 'warning', Low: 'success' };
+    box.innerHTML = predictions.length ? `<table class="table"><thead><tr><th>Learner</th><th>Risk</th><th>Why</th><th>Expected mark</th></tr></thead><tbody>${predictions.map(p =>
+        `<tr><td><a href="/manage/learners/${p.learner_id}">${escapeHtml(p.name)}</a></td><td>${p.risk_level ? `<span class="badge badge-${colour[p.risk_level]}">${p.risk_level}</span>` : '-'}</td>
+        <td>${escapeHtml(p.factors.join(', ') || '-')}</td><td>${p.predicted_score === null ? '-' : p.predicted_score + '%'}</td></tr>`).join('')}</tbody></table>` : '<p class="text-muted text-center py-4">This class has no learners</p>';
 }
 
-function renderGradeDistributionChart(distribution) {
-    const options = {
-        series: Object.values(distribution),
-        chart: {
-            type: 'donut',
-            height: 350
-        },
-        labels: Object.keys(distribution).map(k => `${k}-${k+9}%`),
-        colors: ['#e74a3b', '#f6c23e', '#36b9cc', '#1cc88a', '#4e73df'],
-        legend: { position: 'bottom' }
-    };
-    
-    if (charts.gradeDist) charts.gradeDist.destroy();
-    charts.gradeDist = new ApexCharts(document.querySelector('#gradeDistributionChart'), options);
-    charts.gradeDist.render();
-}
-
-function renderAttendanceByDayChart(data) {
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    
-    const options = {
-        series: [{
-            name: 'Attendance Rate',
-            data: data.map(d => d.rate)
-        }],
-        chart: {
-            type: 'line',
-            height: 300,
-            toolbar: { show: false }
-        },
-        stroke: { curve: 'smooth', width: 3 },
-        xaxis: {
-            categories: data.map(d => days[d.day])
-        },
-        yaxis: {
-            title: { text: 'Attendance Rate (%)' },
-            min: 0,
-            max: 100
-        }
-    };
-    
-    if (charts.attendanceByDay) charts.attendanceByDay.destroy();
-    charts.attendanceByDay = new ApexCharts(document.querySelector('#attendanceByDayChart'), options);
-    charts.attendanceByDay.render();
-}
-
-function renderAttendanceHeatmap(data) {
-    // Process data for heatmap
-    const options = {
-        series: [],
-        chart: {
-            type: 'heatmap',
-            height: 300,
-            toolbar: { show: false }
-        },
-        dataLabels: { enabled: false },
-        colors: ["#e74a3b", "#f6c23e", "#1cc88a"],
-        title: { text: 'Attendance Rate Heatmap' }
-    };
-    
-    // Group data by day and period
-    const heatmapSeries = [];
-    // Implementation depends on data structure
-    
-    if (charts.heatmap) charts.heatmap.destroy();
-    charts.heatmap = new ApexCharts(document.querySelector('#attendanceHeatmap'), options);
-    charts.heatmap.render();
-}
-
-function renderFeeCollectionChart(data) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    
-    const options = {
-        series: [{
-            name: 'Amount Collected',
-            data: Object.entries(data).map(([month, amount]) => amount)
-        }],
-        chart: {
-            type: 'area',
-            height: 300,
-            toolbar: { show: false }
-        },
-        stroke: { curve: 'smooth', width: 2 },
-        fill: {
-            type: 'gradient',
-            gradient: {
-                shadeIntensity: 1,
-                opacityFrom: 0.7,
-                opacityTo: 0.3
-            }
-        },
-        xaxis: {
-            categories: Object.keys(data).map(m => months[parseInt(m)-1])
-        },
-        yaxis: {
-            title: { text: 'Amount (R)' },
-            labels: {
-                formatter: (val) => 'R ' + val.toLocaleString()
-            }
-        }
-    };
-    
-    if (charts.feeCollection) charts.feeCollection.destroy();
-    charts.feeCollection = new ApexCharts(document.querySelector('#feeCollectionChart'), options);
-    charts.feeCollection.render();
-}
-
-function renderOutstandingFeesChart(data) {
-    const options = {
-        series: Object.values(data),
-        chart: {
-            type: 'pie',
-            height: 300
-        },
-        labels: Object.keys(data).map(g => `Grade ${g}`),
-        legend: { position: 'bottom' }
-    };
-    
-    if (charts.outstandingFees) charts.outstandingFees.destroy();
-    charts.outstandingFees = new ApexCharts(document.querySelector('#outstandingFeesChart'), options);
-    charts.outstandingFees.render();
-}
-
-function renderTeacherActivityChart(data) {
-    const options = {
-        series: [{
-            name: 'Assignments Created',
-            data: data.map(t => t.assignments)
-        }, {
-            name: 'Grades Recorded',
-            data: data.map(t => t.grades)
-        }],
-        chart: {
-            type: 'bar',
-            height: 350,
-            stacked: false,
-            toolbar: { show: false }
-        },
-        xaxis: {
-            categories: data.map(t => t.name),
-            labels: { rotate: -45 }
-        },
-        yaxis: {
-            title: { text: 'Count' }
-        },
-        legend: { position: 'top' }
-    };
-    
-    if (charts.teacherActivity) charts.teacherActivity.destroy();
-    charts.teacherActivity = new ApexCharts(document.querySelector('#teacherActivityChart'), options);
-    charts.teacherActivity.render();
-}
-
-function displayRecommendations(recommendations) {
-    if (recommendations.length === 0) {
-        document.getElementById('recommendationsList').innerHTML = `
-            <div class="text-center text-muted py-4">
-                <i class="fas fa-check-circle fa-3x mb-3"></i>
-                <p>No recommendations at this time. Great job!</p>
-            </div>
-        `;
-        return;
-    }
-    
-    const html = recommendations.map(rec => `
-        <div class="recommendation-item mb-3 p-3 border rounded ${rec.priority === 'high' ? 'border-danger' : ''}">
-            <div class="d-flex align-items-start">
-                <div class="flex-shrink-0">
-                    <span class="badge bg-${rec.priority === 'high' ? 'danger' : rec.priority === 'medium' ? 'warning' : 'info'}">
-                        ${rec.priority.toUpperCase()}
-                    </span>
-                </div>
-                <div class="flex-grow-1 ms-3">
-                    <h6 class="mb-1">${rec.message}</h6>
-                    <button class="btn btn-sm btn-outline-primary mt-2" onclick="handleRecommendation('${rec.type}', '${rec.action}')">
-                        ${rec.action}
-                    </button>
-                </div>
-            </div>
-        </div>
-    `).join('');
-    
-    document.getElementById('recommendationsList').innerHTML = html;
-}
-
-function handleRecommendation(type, action) {
-    // Handle recommendation actions
-    console.log(`Handling ${type}: ${action}`);
-    // Implementation depends on recommendation type
-}
-
-function refreshAnalytics() {
-    loadAnalytics();
-}
-
-function exportAnalytics() {
-    // Export analytics data
-    window.location.href = '/api/analytics/export';
-}
-
-// Load analytics on page load
-document.addEventListener('DOMContentLoaded', loadAnalytics);
+document.getElementById('train')?.addEventListener('click', async () => {
+    const out = document.getElementById('trainResult');
+    out.textContent = 'Training…';
+    try { out.textContent = (await api('/api/analytics/train', { method: 'POST' })).message; } catch (e) { out.textContent = e.message; }
+});
+loadAnalytics();
 </script>
 {% endblock %}

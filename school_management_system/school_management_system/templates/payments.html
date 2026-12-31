@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Fees and payments{% endblock %}
+{% block page_title %}Fees and payments{% endblock %}
+{% block content %}
+<div class="stats-grid">
+    {{ m.stat('Total fees', total_fees|money) }}{{ m.stat('Paid', paid_fees|money, kind='success') }}{{ m.stat('Outstanding', outstanding_fees|money, kind='danger' if outstanding_fees else 'success') }}
+</div>
+<div class="row"><div class="col-lg-7">
+<div class="content-card"><div class="card-header"><h5>Fees</h5></div><div class="card-body p-0">{% if fees %}<div class="table-responsive"><table class="table">
+    <thead><tr><th>Fee</th><th>Due</th><th>Outstanding</th><th>Status</th></tr></thead><tbody>
+    {% for f in fees %}<tr><td><strong>{{ f.fee_type }}</strong><br><small class="text-muted">{{ f.learner.user.full_name }}, {{ f.term }} {{ f.academic_year }}</small></td><td class="text-nowrap">{{ f.due_date.strftime('%d %b %Y') if f.due_date else '-' }}</td><td class="text-nowrap">{{ f.outstanding|money }}<br><small class="text-muted">of {{ f.amount|money }}</small></td><td>{{ m.fee_status(f) }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}{{ m.empty('No fees') }}{% endif %}</div></div>
+<div class="content-card"><div class="card-header"><h5>Payments</h5></div><div class="card-body p-0">{% if transactions %}<div class="table-responsive"><table class="table">
+    {% for t in transactions %}<tr><td class="text-nowrap">{{ t.created_at.strftime('%d %b %Y') }}</td><td>{{ t.fee.fee_type }} ({{ (t.payment_method or '')|upper }})<br><small class="text-muted">{{ t.reference or t.transaction_id }}</small></td><td class="text-nowrap">{{ t.amount|money }}</td><td>{{ m.status(t.status) }}{% if t.status == 'completed' %}<br><a href="{{ url_for('payment_receipt', transaction_pk=t.id) }}">Receipt</a>{% endif %}</td></tr>{% endfor %}
+    </table></div>{% else %}{{ m.empty('No payments yet') }}{% endif %}</div></div>
+</div><div class="col-lg-5 order-first order-lg-last">
+{% set n = namespace(o=[]) %}{% for f in fees if f.outstanding %}{% set n.o = n.o + [(f.id, f.learner.user.full_name ~ ': ' ~ f.fee_type ~ ' (' ~ f.outstanding|money ~ ')')] %}{% endfor %}
+{% if n.o %}
+{% if gateways %}<div class="content-card"><div class="card-header"><h5>Pay online</h5></div><div class="card-body">
+    <form id="onlineForm">{{ m.select('fee_id', 'Fee', n.o) }}{{ m.input('amount', 'Amount (R)', type='number', attrs='min=1 step=0.01') }}
+        {% for g in gateways %}<button class="btn btn-primary w-100 mb-2" name="payment_method" value="{{ g }}">Pay with {{ 'card' if g == 'stripe' else 'PayPal' }}</button>{% endfor %}</form>
+    <form id="cardForm" hidden><div id="cardElement" class="mb-3"></div><button class="btn btn-success w-100">Confirm payment</button></form>
+    <div id="payError" class="text-danger" role="alert"></div></div></div>{% endif %}
+<div class="content-card"><div class="card-header"><h5>I paid by EFT</h5></div><div class="card-body">
+    {% if config.BANK_DETAILS %}<div class="alert alert-info alert-important" style="white-space: pre-line">{{ config.BANK_DETAILS }}</div>{% else %}<p class="small text-muted">Ask the school office for its banking details.</p>{% endif %}
+    <form method="post" action="{{ url_for('submit_eft') }}" enctype="multipart/form-data">{{ m.csrf() }}
+        {{ m.select('fee_id', 'Fee', n.o) }}{{ m.input('amount', 'Amount paid (R)', type='number', attrs='min=0.01 step=0.01') }}
+        {{ m.input('reference', 'Payment reference', attrs='maxlength=100') }}
+        <div class="mb-3"><label class="form-label" for="proof">Proof of payment <span class="text-muted small">(optional, PDF or photo)</span></label><input class="form-control" type="file" id="proof" name="proof"></div>
+        <button class="btn btn-primary w-100">Send to the school</button></form></div></div>
+{% else %}<div class="content-card">{{ m.empty('Nothing to pay. Thank you!') }}</div>{% endif %}
+</div></div>
+{% endblock %}
+{% block extra_js %}
+{% if 'stripe' in gateways %}<script src="https://js.stripe.com/v3/"></script>{% endif %}
+<script>
+document.getElementById('onlineForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.target, errorBox = document.getElementById('payError');
+    errorBox.textContent = '';
+    try {
+        const { payment } = await api('/payment/create', { method: 'POST', json: {
+            fee_id: form.fee_id.value, amount: form.amount.value, payment_method: event.submitter.value } });
+        if (payment.approval_url) { location.href = payment.approval_url; return; }
+        const stripe = Stripe({{ config.STRIPE_PUBLISHABLE_KEY|tojson }});
+        const elements = stripe.elements({ clientSecret: payment.client_secret });
+        elements.create('payment').mount('#cardElement');
+        form.hidden = true;
+        const card = document.getElementById('cardForm');
+        card.hidden = false;
+        card.onsubmit = async e => {
+            e.preventDefault();
+            const { error } = await stripe.confirmPayment({ elements, confirmParams: {
+                return_url: {{ url_for('stripe_return', _external=True)|tojson }} } });
+            if (error) errorBox.textContent = error.message;
+        };
+    } catch (error) { errorBox.textContent = error.message; }
+});
+</script>
+{% endblock %}

@@ -2,8 +2,8 @@ import os
 import uuid
 from werkzeug.utils import secure_filename
 from PIL import Image
-from datetime import datetime
-import magic
+import mimetypes
+from timeutils import local_now
 
 class FileHandler:
     ALLOWED_EXTENSIONS = {
@@ -26,6 +26,7 @@ class FileHandler:
             os.path.join(self.upload_folder, 'profiles'),
             os.path.join(self.upload_folder, 'reports'),
             os.path.join(self.upload_folder, 'receipts'),
+            os.path.join(self.upload_folder, 'messages'),
             os.path.join(self.upload_folder, 'temp')
         ]
         
@@ -70,6 +71,13 @@ class FileHandler:
         else:
             save_path = os.path.join(self.upload_folder, filename)
         
+        # Never write outside the upload folder
+        root = os.path.realpath(self.upload_folder)
+        save_path = os.path.realpath(save_path)
+        if os.path.commonpath([root, save_path]) != root:
+            return None, "Invalid folder"
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        
         # Save file
         file.save(save_path)
         
@@ -79,8 +87,8 @@ class FileHandler:
             'original_name': file.filename,
             'path': save_path,
             'size': size,
-            'mime_type': magic.from_file(save_path, mime=True),
-            'uploaded_at': datetime.utcnow().isoformat()
+            'mime_type': mimetypes.guess_type(save_path)[0] or 'application/octet-stream',
+            'uploaded_at': local_now().isoformat()
         }
         
         return file_info, None
@@ -99,33 +107,40 @@ class FileHandler:
     
     def save_profile_picture(self, file, user_id):
         """Save and optimize profile picture"""
-        subfolder = "profiles"
-        ext = file.filename.rsplit('.', 1)[1].lower()
-        filename = f"user_{user_id}_{uuid.uuid4().hex[:8]}.{ext}"
-        save_path = os.path.join(self.upload_folder, subfolder, filename)
+        if not file or not file.filename:
+            return None, "No file selected"
+        if self.get_file_size(file) > self.MAX_FILE_SIZE:
+            return None, f"File too large. Maximum size is {self.MAX_FILE_SIZE // (1024*1024)}MB"
+        
+        filename = f"user_{user_id}_{uuid.uuid4().hex[:8]}.jpg"
+        jpeg_path = os.path.join(self.upload_folder, "profiles", filename)
         
         # Save and optimize image
-        img = Image.open(file)
+        try:
+            img = Image.open(file)
+            img.load()
+        except Exception:
+            return None, "Please choose a valid image file"
         
         # Resize if too large
         if img.width > 500 or img.height > 500:
             img.thumbnail((500, 500), Image.Resampling.LANCZOS)
         
         # Convert to RGB if necessary
-        if img.mode in ('RGBA', 'P'):
+        if img.mode != 'RGB':
+            img = img.convert('RGBA')
             rgb_img = Image.new('RGB', img.size, (255, 255, 255))
-            rgb_img.paste(img, mask=img.split()[-1] if img.mode == 'RGBA' else None)
+            rgb_img.paste(img, mask=img.split()[-1])
             img = rgb_img
         
         # Save as JPEG
-        jpeg_path = save_path.rsplit('.', 1)[0] + '.jpg'
         img.save(jpeg_path, 'JPEG', quality=85, optimize=True)
         
         return {
             'filename': os.path.basename(jpeg_path),
             'path': jpeg_path,
             'size': os.path.getsize(jpeg_path),
-            'uploaded_at': datetime.utcnow().isoformat()
+            'uploaded_at': local_now().isoformat()
         }, None
     
     def save_receipt(self, file, payment_id):
@@ -158,4 +173,4 @@ class FileHandler:
         if any(filepath.lower().endswith(ext) for ext in suspicious_extensions):
             return False, "Suspicious file type detected"
         
-        return True, None
+        return True, None

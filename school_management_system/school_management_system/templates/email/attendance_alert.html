@@ -1,0 +1,10 @@
+{% extends "email/base.html" %}
+
+{% block title %}Attendance alert{% endblock %}
+
+{% block content %}
+<h2>Attendance alert</h2>
+<p>Dear {{ parent.user.full_name }},</p>
+<div class="alert alert-warning">{{ learner.user.full_name }} was marked <strong>{{ summary.status }}</strong> on {{ summary.date }}.</div>
+<p>Please contact the school if this is not correct.</p>
+{% endblock %}

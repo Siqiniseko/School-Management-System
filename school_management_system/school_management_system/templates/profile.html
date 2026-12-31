@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Profile{% endblock %}
+{% block page_title %}Profile{% endblock %}
+{% block content %}
+<div class="row"><div class="col-lg-6"><div class="content-card"><div class="card-body">
+    <div class="d-flex align-items-center gap-3 mb-4">
+        {% if current_user.profile_picture %}<img class="avatar" src="{{ url_for('serve_file', filename='profiles/' ~ current_user.profile_picture) }}" alt="">{% else %}<i class="fas fa-user-circle fa-5x text-gray-300"></i>{% endif %}
+        <div><h2 class="h5 mb-0">{{ current_user.full_name }}</h2><div class="text-muted">{{ current_user.role|title }} · {{ current_user.username }}</div>
+        {% if current_user.learner_profile %}<div class="text-muted">{{ current_user.learner_profile.student_number }}{{ ', ' ~ current_user.learner_profile.class_.name if current_user.learner_profile.class_ else '' }}</div>{% endif %}</div>
+    </div>
+    <form method="post" action="{{ url_for('upload_profile_picture') }}" enctype="multipart/form-data" class="mb-4">{{ m.csrf() }}<input type="hidden" name="page" value="1">
+        <label class="form-label" for="pic">Profile picture</label><div class="input-group"><input class="form-control" type="file" id="pic" name="file" accept="image/*" required><button class="btn btn-outline-primary">Upload</button></div></form>
+    <form method="post">{{ m.csrf() }}{{ m.input('email', 'Email', current_user.email, 'email') }}{{ m.input('phone', 'Phone', current_user.phone, 'tel', false, 'maxlength=20') }}{{ m.textarea('address', 'Address', current_user.address, false, 2) }}
+        <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="en" name="email_notifications" {{ 'checked' if current_user.email_notifications }}><label class="form-check-label" for="en">Email me notifications</label></div>
+        <button class="btn btn-primary">Save profile</button></form>
+</div></div></div>
+<div class="col-lg-6"><div class="content-card"><div class="card-header"><h5>Change password</h5></div><div class="card-body">
+    <form method="post">{{ m.csrf() }}<input type="hidden" name="action" value="password">
+        {{ m.input('current_password', 'Current password', type='password', attrs='autocomplete=current-password') }}{{ m.input('new_password', 'New password', type='password', attrs='minlength=8 autocomplete=new-password', help='At least 8 characters') }}{{ m.input('confirm_password', 'New password again', type='password', attrs='minlength=8 autocomplete=new-password') }}
+        <button class="btn btn-primary">Change password</button></form></div></div></div></div>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block content %}
+{% macro term_year() %}
+<div class="col-6 col-md-3"><label class="form-label">Term<select class="form-select" name="term">{% for t in terms %}<option {{ 'selected' if t == current_term }}>{{ t }}</option>{% endfor %}</select></label></div>
+<div class="col-6 col-md-3"><label class="form-label">Year<input class="form-control" type="number" name="year" value="{{ current_year }}" min="2000" max="2100"></label></div>
+{% endmacro %}
+{% macro picker(title, base, label, options) %}
+<div class="content-card"><div class="card-header"><h5>{{ title }}</h5></div><div class="card-body">
+    <form method="get" data-base="{{ base }}" action="{{ base }}{{ options[0].id }}" class="row g-2 align-items-end">
+        <div class="col-md-4"><label class="form-label w-100">{{ label }}<select class="form-select" data-target>{% for o in options %}<option value="{{ o.id }}">{{ o.name if o.name else o.user.full_name }}</option>{% endfor %}</select></label></div>
+        {{ caller() }}
+        <div class="col-md-2 mb-2"><button class="btn btn-primary w-100">PDF</button></div>
+    </form></div></div>
+{% endmacro %}
+{% if learners %}{% call picker('Academic report', '/reports/generate/academic/', 'Learner', learners) %}{{ term_year() }}{% endcall %}{% endif %}
+{% if current_user.role in ('admin', 'teacher') and classes %}
+{% call picker('Class performance', '/reports/generate/class/', 'Class', classes) %}{{ term_year() }}{% endcall %}
+{% call picker('Monthly attendance', '/reports/generate/attendance/', 'Class', classes) %}
+<div class="col-6 col-md-3"><label class="form-label">Month<input class="form-control" type="number" name="month" min="1" max="12" value="{{ today.month }}"></label></div>
+<div class="col-6 col-md-3"><label class="form-label">Year<input class="form-control" type="number" name="year" value="{{ current_year }}" min="2000" max="2100"></label></div>{% endcall %}
+{% endif %}
+{% if current_user.role in ('admin', 'accountant') %}
+<div class="content-card"><div class="card-header"><h5>Financial report</h5></div><div class="card-body">
+    <form method="get" action="{{ url_for('generate_financial_report') }}" class="row g-2 align-items-end">
+        <div class="col-6 col-md-3"><label class="form-label">From<input class="form-control" type="date" name="start_date" value="{{ current_year }}-01-01"></label></div>
+        <div class="col-6 col-md-3"><label class="form-label">To<input class="form-control" type="date" name="end_date" value="{{ today }}"></label></div>
+        <div class="col-md-2 mb-2"><button class="btn btn-primary w-100">PDF</button></div></form></div></div>
+{% endif %}
+<div class="content-card"><div class="card-header"><h5>Recent reports</h5></div><div class="card-body p-0">
+{% if recent_reports %}<div class="table-responsive"><table class="table">{% for r in recent_reports %}<tr><td>{{ r.title }}</td><td class="text-nowrap">{{ r.generated_at.strftime('%d %b %Y, %H:%M') }}</td><td><a href="{{ url_for('download_report', report_id=r.id) }}">Download</a></td></tr>{% endfor %}</table></div>
+{% else %}{{ m.empty('Reports you create appear here') }}{% endif %}</div></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.querySelectorAll('[data-target]').forEach(select => select.addEventListener('change', () => {
+    select.form.action = select.form.dataset.base + select.value;
+}));
+</script>
+{% endblock %}

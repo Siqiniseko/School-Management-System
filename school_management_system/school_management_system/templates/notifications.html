@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Notices{% endblock %}
+{% block page_title %}Notices{% endblock %}
+{% block content %}
+<div class="row">
+<div class="{{ 'col-lg-8' if current_user.role == 'admin' else 'col-12' }}"><div class="content-card">
+{% for n in notifications %}<div class="border-bottom p-3">
+    <div class="d-flex justify-content-between gap-2"><strong>{{ n.title }} {% if n.id in unread %}<span class="badge badge-success">New</span>{% endif %}</strong><small class="text-muted text-nowrap">{{ n.created_at.strftime('%d %b %Y') }}</small></div>
+    <p class="mb-1">{{ n.message }}</p>
+    <div class="d-flex justify-content-between align-items-center"><small class="text-muted">{{ (n.type or 'general')|title }}{% if not n.target_user_id and current_user.role == 'admin' %} · to {{ n.target_role }}{% endif %}{% if n.expiry_date %} · until {{ n.expiry_date.strftime('%d %b %Y') }}{% endif %}</small>
+    {% if current_user.role == 'admin' and not n.target_user_id %}<form method="post" action="{{ url_for('manage.remove_notice', notice_id=n.id) }}" data-confirm="Remove this notice for everyone?">{{ m.csrf() }}<button class="btn btn-sm btn-outline-danger">Remove</button></form>{% endif %}</div>
+</div>{% else %}{{ m.empty('No notices') }}{% endfor %}
+</div></div>
+{% if current_user.role == 'admin' %}<div class="col-lg-4 order-first order-lg-last"><div class="content-card"><div class="card-header"><h5>New notice</h5></div><div class="card-body">
+    <form method="post" action="{{ url_for('manage.create_notice') }}">{{ m.csrf() }}
+        {{ m.input('title', 'Title', attrs='maxlength=200') }}{{ m.textarea('message', 'Message') }}
+        {{ m.select('target_role', 'Who sees it', [('all', 'Everyone'), ('learner', 'Learners'), ('parent', 'Parents'), ('teacher', 'Teachers'), ('accountant', 'Accountants')]) }}
+        {{ m.select('type', 'Type', [('general', 'General'), ('event', 'Event'), ('important', 'Important')]) }}
+        {{ m.input('expiry_date', 'Show until', type='date', required=false) }}
+        <button class="btn btn-primary w-100">Publish</button></form></div></div></div>{% endif %}
+</div>
+{% endblock %}
