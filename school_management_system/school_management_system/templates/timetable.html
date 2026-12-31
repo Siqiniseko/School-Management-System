@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Timetable{% endblock %}
+{% block page_title %}Timetable{% endblock %}
+{% block content %}
+{% if classes|length > 1 or current_user.role == 'teacher' %}
+<form class="mb-3 d-flex gap-2 align-items-center" method="get">
+    <label for="cls">Show</label>
+    <select class="form-select w-auto" id="cls" name="class_id" onchange="this.form.submit()">
+        {% if current_user.role == 'teacher' %}<option value="">My lessons</option>{% endif %}
+        {% for c in classes %}<option value="{{ c.id }}" {{ 'selected' if c.id == class_id }}>{{ c.name }}</option>{% endfor %}
+    </select><noscript><button class="btn btn-primary">Go</button></noscript>
+</form>
+{% endif %}
+<div class="content-card"><div class="card-body p-0">
+{% if grid %}<div class="table-responsive"><table class="table">
+    <thead><tr><th>Period</th>{% for d in days %}<th>{{ d }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for period, row in grid.items() %}<tr><th>{{ period }}</th>
+        {% for d in range(5) %}<td>{% for e in row.get(d, []) %}<div class="lesson mb-1">
+            <strong>{{ e.subject.name }}</strong><br>{{ e.start_time.strftime('%H:%M') }}–{{ e.end_time.strftime('%H:%M') }}<br>
+            {{ e.class_.name if own else e.teacher.user.full_name }}{{ ', room ' ~ e.room if e.room else '' }}
+            {% if current_user.role == 'admin' %}<br><button class="btn btn-sm btn-link text-danger p-0" onclick="removeLesson({{ e.id }})">Remove</button>{% endif %}
+        </div>{% endfor %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% else %}{{ m.empty('No lessons on this timetable yet') }}{% endif %}
+</div></div>
+{% if current_user.role == 'admin' and class_id %}
+<div class="content-card"><div class="card-header"><h5>Add a lesson</h5></div><div class="card-body">
+    <form id="lessonForm" class="row">
+        <input type="hidden" name="class_id" value="{{ class_id }}">
+        {% set s = namespace(s=[], t=[], d=[], q=[]) %}
+        {% for x in subjects %}{% set s.s = s.s + [(x.id, x.name)] %}{% endfor %}
+        {% for x in teachers %}{% set s.t = s.t + [(x.id, x.user.full_name)] %}{% endfor %}
+        {% for x in days %}{% set s.d = s.d + [(loop.index0, x)] %}{% endfor %}
+        {% for x in terms %}{% set s.q = s.q + [(x, x)] %}{% endfor %}
+        <div class="col-md-3">{{ m.select('subject_id', 'Subject', s.s) }}</div>
+        <div class="col-md-3">{{ m.select('teacher_id', 'Teacher', s.t) }}</div>
+        <div class="col-6 col-md-3">{{ m.select('day_of_week', 'Day', s.d) }}</div>
+        <div class="col-6 col-md-3">{{ m.input('period', 'Period', type='number', attrs='min=1 max=10') }}</div>
+        <div class="col-6 col-md-3">{{ m.input('start_time', 'Starts', type='time') }}</div>
+        <div class="col-6 col-md-3">{{ m.input('end_time', 'Ends', type='time') }}</div>
+        <div class="col-6 col-md-3">{{ m.input('room', 'Room', required=false, attrs='maxlength=20') }}</div>
+        <div class="col-6 col-md-3">{{ m.select('term', 'Term', s.q, current_term) }}</div>
+        <div class="col-12"><button class="btn btn-primary">Add lesson</button> <span id="lessonError" class="text-danger ms-2" role="alert"></span></div>
+    </form></div></div>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+document.getElementById('lessonForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+        await api('/api/timetable', { method: 'POST', json: Object.fromEntries(new FormData(event.target)) });
+        location.reload();
+    } catch (error) { document.getElementById('lessonError').textContent = error.message; }
+});
+async function removeLesson(id) {
+    if (!confirm('Remove this lesson?')) return;
+    try { await api('/api/timetable?id=' + id, { method: 'DELETE' }); location.reload(); } catch (error) { alert(error.message); }
+}
+</script>
+{% endblock %}

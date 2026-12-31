@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Fees{% endblock %}
+{% block page_title %}Fees{% endblock %}
+{% block content %}
+{% if pending %}<div class="content-card"><div class="card-header"><h5>EFT payments to confirm</h5></div><div class="card-body p-0"><div class="table-responsive"><table class="table">
+    {% for t in pending %}<tr><td>{{ t.fee.learner.user.full_name }}<br><small class="text-muted">{{ t.fee.fee_type }}, ref {{ t.reference }}</small></td><td class="text-nowrap">{{ t.amount|money }}<br><small class="text-muted">{{ t.created_at.strftime('%d %b, %H:%M') }}</small></td>
+        <td>{% if t.proof_file %}<a href="{{ url_for('serve_file', filename='receipts/' ~ t.fee_id ~ '/' ~ t.proof_file) }}">Proof</a>{% else %}No proof{% endif %}</td>
+        <td><form method="post" class="d-flex gap-2" action="{{ url_for('manage.review_payment', transaction_id=t.id) }}">{{ m.csrf() }}<button class="btn btn-sm btn-success" name="decision" value="approve">Confirm</button><button class="btn btn-sm btn-outline-danger" name="decision" value="reject">Reject</button></form></td></tr>{% endfor %}
+    </table></div></div></div>{% endif %}
+<div class="row"><div class="col-lg-8"><div class="content-card">
+    <div class="card-header"><form class="d-flex gap-2 flex-wrap" method="get"><input class="form-control w-auto flex-grow-1" name="q" value="{{ q }}" placeholder="Learner name or number" aria-label="Search">
+        <select class="form-select w-auto" name="status" aria-label="Status"><option value="">All</option>{% for s in ['overdue', 'pending', 'partial', 'paid'] %}<option value="{{ s }}" {{ 'selected' if s == status }}>{{ s|title }}</option>{% endfor %}</select><button class="btn btn-primary">Search</button></form></div>
+    <div class="card-body p-0">{% if fees %}<div class="table-responsive"><table class="table"><thead><tr><th>Learner</th><th>Fee</th><th>Outstanding</th><th>Status</th><th></th></tr></thead><tbody>
+        {% for f in fees %}<tr><td>{{ f.learner.user.full_name }}<br><small class="text-muted">{{ f.learner.student_number }}</small></td><td>{{ f.fee_type }}<br><small class="text-muted">due {{ f.due_date.strftime('%d %b %Y') if f.due_date else '-' }}</small></td><td class="text-nowrap">{{ f.outstanding|money }}<br><small class="text-muted">of {{ f.amount|money }}</small></td><td>{{ m.fee_status(f) }}</td>
+            <td>{% if f.outstanding %}<button class="btn btn-sm btn-primary" data-pay="{{ url_for('manage.record_payment', fee_id=f.id) }}" data-label="{{ f.learner.user.full_name }}: {{ f.fee_type }}" data-amount="{{ f.outstanding }}">Record payment</button>{% endif %}</td></tr>{% endfor %}
+        </tbody></table></div>{% else %}{{ m.empty('No fees match') }}{% endif %}</div></div></div>
+<div class="col-lg-4"><div class="content-card"><div class="card-header"><h5>Add a fee</h5></div><div class="card-body">
+    <form method="post" action="{{ url_for('manage.create_fee') }}">{{ m.csrf() }}
+        <div class="mb-3"><label class="form-label" for="target">Charge</label><select class="form-select" id="target" name="target" required><option value="">Choose</option>
+            <optgroup label="Whole class">{% for c in classes %}<option value="class:{{ c.id }}">{{ c.name }}</option>{% endfor %}</optgroup><optgroup label="One learner">{% for l in learners %}<option value="learner:{{ l.id }}">{{ l.user.full_name }}</option>{% endfor %}</optgroup></select></div>
+        {{ m.input('fee_type', 'What for', attrs='maxlength=50 placeholder=Tuition') }}{{ m.input('amount', 'Amount (R)', type='number', attrs='min=1 step=0.01') }}{{ m.input('due_date', 'Due date', type='date') }}
+        {% set n = namespace(q=[]) %}{% for x in terms %}{% set n.q = n.q + [(x, x)] %}{% endfor %}{{ m.select('term', 'Term', n.q, current_term) }}
+        <button class="btn btn-primary w-100">Add fee</button></form></div></div></div></div>
+<div class="modal fade" id="payModal" tabindex="-1" aria-labelledby="payTitle"><div class="modal-dialog"><form class="modal-content" method="post" id="payForm">{{ m.csrf() }}
+    <div class="modal-header"><h5 class="modal-title" id="payTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body"><div class="mb-3"><label class="form-label" for="payAmount">Amount received (R)</label><input class="form-control" id="payAmount" type="number" name="amount" min="0.01" step="0.01" required></div>
+        {{ m.select('method', 'Method', [('cash', 'Cash'), ('card', 'Card machine'), ('eft', 'EFT')]) }}<div class="mb-1"><label class="form-label" for="payRef">Reference <span class="text-muted small">(optional)</span></label><input class="form-control" id="payRef" name="reference" maxlength="100"></div></div>
+    <div class="modal-footer"><button class="btn btn-primary">Save payment</button></div></form></div></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.querySelectorAll('[data-pay]').forEach(button => button.addEventListener('click', () => {
+    document.getElementById('payForm').action = button.dataset.pay;
+    document.getElementById('payTitle').textContent = button.dataset.label;
+    const amount = document.getElementById('payAmount');
+    amount.value = amount.max = button.dataset.amount;
+    new bootstrap.Modal(document.getElementById('payModal')).show();
+}));
+</script>
+{% endblock %}

@@ -52,4 +52,4 @@ OFFLINE_SYNC_CONFIG = {
         'timetable',
         'messages'
     ]
-}
+}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Learners{% endblock %}
+{% block page_title %}Learners{% endblock %}
+{% block content %}
+<form class="d-flex gap-2 flex-wrap mb-3" method="get"><input class="form-control w-auto" name="q" value="{{ q }}" placeholder="Name or number" aria-label="Search"><select class="form-select w-auto" name="class_id" aria-label="Class"><option value="">All classes</option>{% for c in classes %}<option value="{{ c.id }}" {{ 'selected' if c.id == class_id }}>{{ c.name }}</option>{% endfor %}</select><button class="btn btn-outline-primary">Search</button>
+{% if current_user.role == 'admin' %}<a class="btn btn-primary ms-auto" href="{{ url_for('manage.new_user', role='learner') }}">Add learner</a>{% endif %}</form>
+<div class="content-card"><div class="card-body p-0">{% if learners %}<div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Number</th><th>Class</th><th>Parent</th></tr></thead><tbody>
+{% for l in learners %}<tr><td><a href="{{ url_for('manage.learner', learner_id=l.id) }}">{{ l.user.full_name }}</a></td><td>{{ l.student_number }}</td><td>{{ l.class_.name if l.class_ else '-' }}</td><td>{{ l.parent.user.full_name if l.parent else '-' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}{{ m.empty('No learners found') }}{% endif %}</div></div>
+{% endblock %}

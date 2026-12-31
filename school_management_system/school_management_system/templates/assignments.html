@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Assignments{% endblock %}
+{% block page_title %}Assignments{% endblock %}
+{% block content %}
+{% set teacher = current_user.role == 'teacher' %}
+<div class="row">
+<div class="{{ 'col-lg-8' if teacher else 'col-12' }}">
+{% for a in assignments %}
+<div class="content-card"><div class="card-body">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+        <div><h5 class="mb-1">{{ a.title }}</h5>
+            <div class="small text-muted">{{ a.class_.name }} · {{ a.subject.name }} · {{ a.assignment_type|title }} · out of {{ '%g'|format(a.max_score) }}</div>
+            <div class="small">Due {{ a.due_date.strftime('%d %b %Y, %H:%M') }}{% if a.due_date < now %} <span class="badge badge-warning">Closed</span>{% endif %}</div></div>
+        <div>{% if not a.is_published %}<span class="badge badge-warning">Draft</span>{% endif %}</div>
+    </div>
+    <p class="mt-2 mb-2">{{ a.description }}</p>
+    {% for file in a.attachments|from_json %}<a class="me-3" href="{{ url_for('serve_file', filename='assignments/' ~ a.id ~ '/' ~ file) }}"><i class="fas fa-paperclip"></i> Attachment {{ loop.index }}</a>{% endfor %}
+    {% if current_user.role in ('teacher', 'admin') %}
+    <div class="d-flex gap-2 mt-2">
+        <a class="btn btn-sm btn-primary" href="{{ url_for('assignment_submissions', assignment_id=a.id) }}">Submissions ({{ a.submissions.count() }}/{{ a.class_.learners.count() }})</a>
+        {% if teacher %}<form method="post" action="{{ url_for('publish_assignment', assignment_id=a.id) }}">{{ m.csrf() }}<button class="btn btn-sm btn-outline-secondary">{{ 'Hide' if a.is_published else 'Publish' }}</button></form>{% endif %}
+    </div>
+    {% endif %}
+    {% for child in children if child.class_id == a.class_id %}
+    {% set s = a.submissions.filter_by(learner_id=child.id).first() %}
+    <div class="small"><strong>{{ child.user.full_name }}:</strong> {% if s and s.score is not none %}{{ '%g'|format(s.score) }}/{{ '%g'|format(a.max_score) }}{% elif s %}submitted{% else %}not submitted{% endif %}</div>
+    {% endfor %}
+</div></div>
+{% else %}<div class="content-card">{{ m.empty('No assignments yet') }}</div>{% endfor %}
+</div>
+{% if teacher %}
+<div class="col-lg-4 order-first order-lg-last"><div class="content-card">
+    <div class="card-header"><h5>New assignment</h5></div>
+    <div class="card-body">
+    {% if classes %}
+    <form method="post" action="{{ url_for('create_assignment') }}" enctype="multipart/form-data">{{ m.csrf() }}
+        {{ m.input('title', 'Title', attrs='maxlength=200') }}
+        {% set ns = namespace(o=[]) %}{% for c in classes %}{% set ns.o = ns.o + [(c.id, c.name)] %}{% endfor %}
+        {{ m.select('class_id', 'Class', ns.o) }}
+        {{ m.select('subject_id', 'Subject', []) }}
+        {{ m.textarea('description', 'Description') }}
+        {{ m.textarea('instructions', 'Instructions', required=false, rows=2) }}
+        {{ m.input('due_date', 'Due', type='datetime-local') }}
+        <div class="row"><div class="col-6">{{ m.input('max_score', 'Out of', 100, 'number', attrs='min=1 max=1000 step=any') }}</div>
+        <div class="col-6">{{ m.input('weight', 'Weight', 1, 'number', attrs='min=0.1 max=100 step=any') }}</div></div>
+        <div class="mb-3"><label class="form-label" for="f_type">Type</label><select class="form-select" id="f_type" name="assignment_type">{% for t in assessment_types %}<option value="{{ t }}">{{ t|title }}</option>{% endfor %}</select></div>
+        <div class="mb-3"><label class="form-label" for="f_att">Attachments <span class="text-muted small">(optional)</span></label><input class="form-control" type="file" id="f_att" name="attachments" multiple></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="allow_late" id="late"><label class="form-check-label" for="late">Accept late work</label></div>
+        {{ m.input('late_penalty', 'Late penalty (%)', 0, 'number', false, 'min=0 max=100 step=any') }}
+        <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="publish" id="pub" checked><label class="form-check-label" for="pub">Publish now</label></div>
+        <button class="btn btn-primary w-100">Create assignment</button>
+    </form>
+    {% else %}{{ m.empty('You have no classes yet') }}{% endif %}
+    </div></div></div>
+{% endif %}
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const classSubjects = {{ class_subjects|tojson }};
+const classSelect = document.getElementById('f_class_id'), subjectSelect = document.getElementById('f_subject_id');
+if (classSelect) {
+    const fill = () => subjectSelect.replaceChildren(...(classSubjects[classSelect.value] || []).map(s => new Option(s.name, s.id)));
+    classSelect.addEventListener('change', fill);
+    fill();
+}
+</script>
+{% endblock %}

@@ -2,6 +2,9 @@ from flask_mail import Mail, Message
 from flask import current_app, render_template
 from threading import Thread
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 mail = Mail()
 
@@ -18,7 +21,10 @@ def init_mail(app):
 def send_async_email(app, msg):
     """Send email asynchronously"""
     with app.app_context():
-        mail.send(msg)
+        try:
+            mail.send(msg)
+        except Exception:
+            logger.exception('Could not send email "%s"', msg.subject)
 
 def send_email(to, subject, template, **kwargs):
     """Send email using template"""
@@ -26,7 +32,7 @@ def send_email(to, subject, template, **kwargs):
     
     if not app.config.get('MAIL_USERNAME'):
         # If email not configured, just log
-        print(f"Email would be sent to {to}: {subject}")
+        logger.info('Email not configured; skipped "%s" to %s', subject, to)
         return
     
     msg = Message(
@@ -38,7 +44,7 @@ def send_email(to, subject, template, **kwargs):
     msg.html = render_template(f'email/{template}.html', **kwargs)
     
     # Send email asynchronously
-    thr = Thread(target=send_async_email, args=[app, msg])
+    thr = Thread(target=send_async_email, args=[app, msg], daemon=True)
     thr.start()
 
 def send_welcome_email(user):

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Messages{% endblock %}
+{% block page_title %}Messages{% endblock %}
+{% block content %}
+{% macro inbox(rows, incoming) %}
+{% for x in rows %}
+<details class="message border-bottom p-3 {{ 'unread' if incoming and not x.is_read }}" {% if incoming and not x.is_read %}data-unread="{{ x.id }}"{% endif %}>
+    <summary class="d-flex justify-content-between gap-2"><span>{{ (x.sender if incoming else x.receiver).full_name }}: {{ x.subject }}</span><small class="text-muted text-nowrap">{{ x.sent_at.strftime('%d %b, %H:%M') }}</small></summary>
+    <p class="mt-2 mb-2" style="white-space: pre-wrap">{{ x.content }}</p>
+    {% if x.attachment %}<a class="d-block mb-2" href="{{ url_for('serve_file', filename='messages/' ~ x.attachment) }}"><i class="fas fa-paperclip"></i> Attachment</a>{% endif %}
+    {% if incoming %}<button class="btn btn-sm btn-outline-primary" data-reply="{{ x.sender_id }}" data-name="{{ x.sender.full_name }}" data-subject="{{ x.subject }}">Reply</button>{% endif %}
+</details>
+{% else %}{{ m.empty('No messages') }}{% endfor %}
+{% endmacro %}
+<div class="row">
+<div class="col-lg-7">
+    <div class="content-card"><div class="card-header"><h5>Inbox</h5></div>{{ inbox(received, true) }}</div>
+    <div class="content-card"><div class="card-header"><h5>Sent</h5></div>{{ inbox(sent, false) }}</div>
+    {% if current_user.role in ('parent', 'teacher') %}
+    <div class="content-card"><div class="card-header"><h5>Parent-teacher meetings</h5></div>
+        {% for x in meetings %}<div class="border-bottom p-3">
+            <div class="d-flex justify-content-between gap-2"><strong>{{ (x.teacher if current_user.role == 'parent' else x.parent).user.full_name }} about {{ x.learner.user.full_name }}</strong>{{ m.status(x.meeting_status) }}</div>
+            <div class="small text-muted">{{ x.meeting_date.strftime('%d %b %Y, %H:%M') if x.meeting_date else 'Time to be agreed' }}</div>
+            <p class="my-1">{{ x.message }}</p>
+            {% if x.meeting_status != 'cancelled' %}<form method="post" class="d-flex gap-2" action="{{ url_for('update_meeting', meeting_id=x.id) }}">{{ m.csrf() }}
+                {% if x.meeting_status == 'requested' and x.sent_by != current_user.role %}<button class="btn btn-sm btn-success" name="status" value="confirmed">Confirm</button>{% endif %}
+                <button class="btn btn-sm btn-outline-danger" name="status" value="cancelled">Cancel meeting</button></form>{% endif %}
+        </div>{% else %}{{ m.empty('No meetings') }}{% endfor %}
+    </div>{% endif %}
+</div>
+<div class="col-lg-5">
+    <div class="content-card"><div class="card-header"><h5>New message</h5></div><div class="card-body">
+        <form method="post" action="{{ url_for('send_message') }}" enctype="multipart/form-data" id="compose">{{ m.csrf() }}
+            {% set n = namespace(c=[], l=[], t=[]) %}{% for u in contacts %}{% set n.c = n.c + [(u.id, u.full_name ~ ' (' ~ u.role ~ ')')] %}{% endfor %}
+            {{ m.select('receiver_id', 'To', n.c, blank='Choose a person') }}
+            {{ m.input('subject', 'Subject', attrs='maxlength=200') }}
+            {{ m.textarea('content', 'Message', rows=5) }}
+            <div class="mb-3"><label class="form-label" for="msgfile">Attachment <span class="text-muted small">(optional)</span></label><input class="form-control" type="file" name="attachment" id="msgfile"></div>
+            <button class="btn btn-primary w-100">Send</button>
+        </form></div></div>
+    {% if children %}
+    <div class="content-card"><div class="card-header"><h5>Request a meeting</h5></div><div class="card-body">
+        <form method="post" action="{{ url_for('request_meeting') }}">{{ m.csrf() }}
+            {% for l in children %}{% set n.l = n.l + [(l.id, l.user.full_name)] %}{% endfor %}{% for t in teachers %}{% set n.t = n.t + [(t.id, t.user.full_name)] %}{% endfor %}
+            {{ m.select('learner_id', 'Learner', n.l) }}
+            {% if current_user.role == 'parent' %}{{ m.select('teacher_id', 'Teacher', n.t) }}{% endif %}
+            {{ m.input('meeting_date', 'Suggested time', type='datetime-local', required=false) }}
+            {{ m.textarea('message', 'What is it about?') }}
+            <button class="btn btn-primary w-100">Request meeting</button>
+        </form></div></div>
+    {% endif %}
+</div></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.querySelectorAll('[data-unread]').forEach(el => el.addEventListener('toggle', () => {
+    el.classList.remove('unread');
+    api(`/messages/${el.dataset.unread}/read`, { method: 'POST' }).catch(() => {});
+}, { once: true }));
+document.querySelectorAll('[data-reply]').forEach(button => button.addEventListener('click', () => {
+    const form = document.getElementById('compose'), to = form.receiver_id, d = button.dataset;
+    if (![...to.options].some(o => o.value === d.reply)) to.add(new Option(d.name, d.reply));
+    to.value = d.reply;
+    form.subject.value = d.subject.startsWith('Re: ') ? d.subject : ('Re: ' + d.subject).slice(0, 200);
+    form.scrollIntoView();
+    form.content.focus();
+}));
+</script>
+{% endblock %}

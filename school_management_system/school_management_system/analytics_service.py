@@ -1,404 +1,213 @@
-from models import db, User, Learner, Teacher, Class, Subject, Grade, Attendance, Fee, Assignment, Submission
-from sqlalchemy import func, and_, extract
-from datetime import datetime, timedelta
-import pandas as pd
-import numpy as np
 from collections import defaultdict
-import json
+from datetime import timedelta
+
+from sqlalchemy import func
+
+from models import (db, User, Learner, Teacher, Class, Subject, Grade, Attendance, Fee, Assignment,
+                    Message, PaymentTransaction, Submission)
+from timeutils import local_now, today
+
+PERCENT = Grade.score / Grade.max_score * 100
+PRESENT = func.sum(db.case((Attendance.status == 'present', 1), else_=0))
+
+
+def rate(part, total):
+    return round((part or 0) / total * 100, 2) if total else 0
+
 
 class AnalyticsService:
-    def __init__(self):
-        self.cache = {}
-    
-    def get_dashboard_stats(self):
-        """Get comprehensive dashboard statistics"""
-        stats = {
-            'overview': self.get_overview_stats(),
-            'enrollment_trends': self.get_enrollment_trends(),
-            'performance_metrics': self.get_performance_metrics(),
-            'attendance_analytics': self.get_attendance_analytics(),
-            'financial_analytics': self.get_financial_analytics(),
-            'engagement_metrics': self.get_engagement_metrics()
-        }
-        return stats
-    
     def get_overview_stats(self):
         """Get overview statistics"""
         total_learners = Learner.query.count()
         total_teachers = Teacher.query.count()
-        total_classes = Class.query.count()
-        total_subjects = Subject.query.count()
-        
-        # Active users in last 30 days
-        thirty_days_ago = datetime.utcnow() - timedelta(days=30)
-        active_users = User.query.filter(User.last_login >= thirty_days_ago).count()
-        
+        since = local_now() - timedelta(days=30)
         return {
             'total_learners': total_learners,
             'total_teachers': total_teachers,
-            'total_classes': total_classes,
-            'total_subjects': total_subjects,
-            'active_users': active_users,
-            'learner_teacher_ratio': round(total_learners / total_teachers, 1) if total_teachers > 0 else 0
+            'total_classes': Class.query.count(),
+            'total_subjects': Subject.query.count(),
+            'active_users': User.query.filter(User.last_login >= since).count(),
+            'learner_teacher_ratio': round(total_learners / total_teachers, 1) if total_teachers else 0
         }
-    
-    def get_enrollment_trends(self):
-        """Analyze enrollment trends by grade and year"""
-        enrollment_by_grade = db.session.query(
-            Learner.grade,
-            func.count(Learner.id).label('count')
-        ).group_by(Learner.grade).all()
-        
-        # Monthly enrollment trends for current year
-        current_year = datetime.utcnow().year
-        monthly_enrollment = db.session.query(
-            extract('month', Learner.enrollment_date).label('month'),
-            func.count(Learner.id).label('count')
-        ).filter(
-            extract('year', Learner.enrollment_date) == current_year
-        ).group_by('month').all()
-        
-        return {
-            'by_grade': {grade: count for grade, count in enrollment_by_grade},
-            'monthly': {int(month): count for month, count in monthly_enrollment}
-        }
-    
+
     def get_performance_metrics(self):
         """Calculate academic performance metrics"""
-        # Average grades by subject
-        subject_performance = db.session.query(
-            Subject.name,
-            func.avg(Grade.score / Grade.max_score * 100).label('avg_score'),
-            func.count(Grade.id).label('total_assessments')
-        ).join(Grade).group_by(Subject.id).all()
-        
-        # Grade distribution
-        grade_distribution = db.session.query(
-            func.floor(Grade.score / Grade.max_score * 100 / 10) * 10,
-            func.count(Grade.id)
-        ).group_by(
-            func.floor(Grade.score / Grade.max_score * 100 / 10)
-        ).all()
-        
-        # Top performing students
-        top_students = db.session.query(
-            Learner,
-            func.avg(Grade.score / Grade.max_score * 100).label('avg_score')
-        ).join(Grade).group_by(Learner.id).order_by(func.avg(Grade.score).desc()).limit(10).all()
-        
+        by_subject = db.session.query(Subject.name, func.avg(PERCENT), func.count(Grade.id)).join(
+            Grade, Grade.subject_id == Subject.id).filter(Grade.max_score > 0).group_by(
+            Subject.id, Subject.name).order_by(Subject.name).all()
+
+        distribution = {band: 0 for band in ['0-39%', '40-49%', '50-59%', '60-69%', '70-79%', '80-100%']}
+        for (value,) in db.session.query(PERCENT).filter(Grade.max_score > 0):
+            band = next(b for floor, b in [(80, '80-100%'), (70, '70-79%'), (60, '60-69%'),
+                                           (50, '50-59%'), (40, '40-49%'), (float('-inf'), '0-39%')] if value >= floor)
+            distribution[band] += 1
+
+        average = func.avg(PERCENT)
+        top = db.session.query(Learner, average).join(Grade, Grade.learner_id == Learner.id).filter(
+            Grade.max_score > 0).group_by(Learner.id).order_by(average.desc()).limit(10).all()
         return {
-            'subject_performance': [
-                {'subject': name, 'avg_score': round(avg, 2), 'count': count}
-                for name, avg, count in subject_performance
-            ],
-            'grade_distribution': {int(score_range): count for score_range, count in grade_distribution},
-            'top_students': [
-                {'name': student.user.full_name, 'avg_score': round(score, 2)}
-                for student, score in top_students
-            ]
+            'subject_performance': [{'subject': n, 'avg_score': round(a, 2), 'count': c} for n, a, c in by_subject],
+            'grade_distribution': distribution,
+            'top_students': [{'name': l.user.full_name, 'avg_score': round(a, 2)} for l, a in top]
         }
-    
+
     def get_attendance_analytics(self):
         """Analyze attendance patterns"""
-        # Overall attendance rate
-        total_records = Attendance.query.count()
-        present_records = Attendance.query.filter_by(status='present').count()
-        overall_rate = (present_records / total_records * 100) if total_records > 0 else 0
-        
-        # Attendance by day of week
-        attendance_by_day = db.session.query(
-            func.strftime('%w', Attendance.date).label('day'),
-            func.count(Attendance.id).label('total'),
-            func.sum(db.case((Attendance.status == 'present', 1), else_=0)).label('present')
-        ).group_by('day').all()
-        
-        # Chronic absenteeism (less than 80% attendance)
-        thirty_days_ago = datetime.utcnow().date() - timedelta(days=30)
-        chronic_absentees = db.session.query(
-            Learner,
-            func.count(Attendance.id).label('total_days'),
-            func.sum(db.case((Attendance.status == 'present', 1), else_=0)).label('present_days')
-        ).join(Attendance).filter(
-            Attendance.date >= thirty_days_ago
-        ).group_by(Learner.id).having(
-            func.sum(db.case((Attendance.status == 'present', 1), else_=0)) / func.count(Attendance.id) < 0.8
-        ).all()
-        
+        by_day = defaultdict(lambda: [0, 0])  # weekday -> [total, present]
+        for day, total, present in db.session.query(
+                Attendance.date, func.count(Attendance.id), PRESENT).group_by(Attendance.date):
+            by_day[day.weekday()][0] += total
+            by_day[day.weekday()][1] += present or 0
+        total = sum(t for t, _ in by_day.values())
+        present = sum(p for _, p in by_day.values())
+
+        recent = db.session.query(Learner, func.count(Attendance.id), PRESENT).join(
+            Attendance, Attendance.learner_id == Learner.id).filter(
+            Attendance.date >= today() - timedelta(days=30)).group_by(Learner.id).all()
         return {
-            'overall_rate': round(overall_rate, 2),
-            'by_day': [
-                {'day': day, 'rate': round((present/total*100) if total > 0 else 0, 2)}
-                for day, total, present in attendance_by_day
-            ],
-            'chronic_absentees': [
-                {
-                    'name': student.user.full_name,
-                    'rate': round((present/total*100) if total > 0 else 0, 2)
-                }
-                for student, total, present in chronic_absentees
-            ]
+            'overall_rate': rate(present, total),
+            'by_day': [{'day': d, 'rate': rate(p, t)} for d, (t, p) in sorted(by_day.items())],
+            'chronic_absentees': sorted(
+                [{'name': l.user.full_name, 'rate': rate(p, t)} for l, t, p in recent if rate(p, t) < 80],
+                key=lambda row: row['rate'])
         }
-    
+
+    def learner_attendance_rate(self, learner_id):
+        """Attendance percentage for one learner, or None with no records"""
+        total, present = db.session.query(func.count(Attendance.id), PRESENT).filter(
+            Attendance.learner_id == learner_id).one()
+        return rate(present, total) if total else None
+
     def get_financial_analytics(self):
         """Analyze financial data"""
-        # Fee collection rates
-        fee_stats = db.session.query(
-            func.sum(Fee.amount).label('total'),
-            func.sum(Fee.paid_amount).label('collected'),
-            func.count(Fee.id).label('count')
-        ).first()
-        
-        # Monthly collection trends
-        current_year = datetime.utcnow().year
-        monthly_collections = db.session.query(
-            extract('month', Fee.payment_date).label('month'),
-            func.sum(Fee.paid_amount).label('amount')
-        ).filter(
-            extract('year', Fee.payment_date) == current_year
-        ).group_by('month').all()
-        
-        # Outstanding fees by grade
-        outstanding_by_grade = db.session.query(
-            Learner.grade,
-            func.sum(Fee.amount - Fee.paid_amount).label('outstanding')
-        ).join(Fee).filter(
-            Fee.status != 'paid'
-        ).group_by(Learner.grade).all()
-        
-        # Fee type distribution
-        fee_type_distribution = db.session.query(
-            Fee.fee_type,
-            func.sum(Fee.amount).label('total')
-        ).group_by(Fee.fee_type).all()
-        
+        expected, collected = db.session.query(func.sum(Fee.amount), func.sum(Fee.paid_amount)).one()
+
+        # From payments received, so part-payments land in the month they were made
+        monthly = {m: 0.0 for m in range(1, 13)}
+        for amount, when in db.session.query(PaymentTransaction.amount, PaymentTransaction.completed_at).filter(
+                PaymentTransaction.status == 'completed'):
+            if when and when.year == today().year:
+                monthly[when.month] += amount
+
+        owed = func.sum(Fee.amount - Fee.paid_amount)
+        outstanding = db.session.query(Learner.grade, owed).join(Fee, Fee.learner_id == Learner.id).filter(
+            Fee.status != 'paid').group_by(Learner.grade).order_by(Learner.grade).all()
+        by_type = db.session.query(Fee.fee_type, func.sum(Fee.amount)).group_by(Fee.fee_type).all()
         return {
-            'collection_rate': round((fee_stats.collected / fee_stats.total * 100) if fee_stats.total else 0, 2),
-            'total_expected': float(fee_stats.total or 0),
-            'total_collected': float(fee_stats.collected or 0),
-            'monthly_trend': {int(month): float(amount) for month, amount in monthly_collections},
-            'outstanding_by_grade': {grade: float(amount) for grade, amount in outstanding_by_grade},
-            'fee_type_distribution': {type_: float(total) for type_, total in fee_type_distribution}
+            'collection_rate': rate(collected, expected),
+            'total_expected': float(expected or 0),
+            'total_collected': float(collected or 0),
+            'monthly_trend': monthly,
+            'outstanding_by_grade': {str(g): float(a) for g, a in outstanding},
+            'fee_type_distribution': {str(t): float(a) for t, a in by_type}
         }
-    
+
     def get_engagement_metrics(self):
         """Analyze student and teacher engagement"""
-        # Assignment submission rates
-        assignment_stats = db.session.query(
-            func.count(Assignment.id).label('total'),
-            func.count(Submission.id).label('submitted')
-        ).outerjoin(Submission).first()
-        
-        # Average time to submit assignments
-        avg_submission_time = db.session.query(
-            func.avg(
-                func.julianday(Submission.submitted_at) - func.julianday(Assignment.created_at)
-            )
-        ).join(Assignment).filter(Submission.submitted_at.isnot(None)).scalar()
-        
-        # Teacher activity
-        teacher_activity = db.session.query(
-            User.full_name,
-            func.count(Assignment.id).label('assignments'),
-            func.count(Grade.id).label('grades')
-        ).join(Teacher).outerjoin(Assignment).outerjoin(Grade).group_by(User.id).all()
-        
-        # Message activity
-        message_stats = db.session.query(
-            func.count(Message.id).label('total'),
-            func.count(db.case((Message.is_read == True, 1))).label('read')
-        ).first()
-        
+        # A class of 30 with 2 assignments should produce 60 submissions
+        class_sizes = dict(db.session.query(Learner.class_id, func.count(Learner.id)).group_by(Learner.class_id).all())
+        expected = sum(class_sizes.get(class_id, 0) for (class_id,) in
+                       db.session.query(Assignment.class_id).filter(Assignment.is_published.is_(True)))
+        times = [(s - a).total_seconds() / 86400 for s, a in db.session.query(
+            Submission.submitted_at, Assignment.created_at).join(Assignment) if s and a]
+
+        assignments = dict(db.session.query(Assignment.teacher_id, func.count(Assignment.id)).group_by(
+            Assignment.teacher_id).all())
+        grades = dict(db.session.query(Grade.recorded_by, func.count(Grade.id)).group_by(Grade.recorded_by).all())
+        messages = Message.query.count()
         return {
-            'assignment_submission_rate': round((assignment_stats.submitted / assignment_stats.total * 100) if assignment_stats.total else 0, 2),
-            'avg_submission_days': round(avg_submission_time, 1) if avg_submission_time else 0,
-            'teacher_activity': [
-                {'name': name, 'assignments': assignments, 'grades': grades}
-                for name, assignments, grades in teacher_activity
-            ],
-            'message_read_rate': round((message_stats.read / message_stats.total * 100) if message_stats.total else 0, 2)
+            'assignment_submission_rate': rate(Submission.query.count(), expected),
+            'avg_submission_days': round(sum(times) / len(times), 1) if times else 0,
+            'teacher_activity': [{'name': t.user.full_name, 'assignments': assignments.get(t.id, 0),
+                                  'grades': grades.get(t.user_id, 0)} for t in Teacher.query.all()],
+            'message_read_rate': rate(Message.query.filter_by(is_read=True).count(), messages)
         }
-    
+
     def generate_heatmap_data(self, data_type='attendance'):
-        """Generate data for heatmap visualization"""
+        """Attendance by class and date (last 14 days), or marks by grade and subject"""
         if data_type == 'attendance':
-            # Attendance heatmap by day and period
-            heatmap_data = db.session.query(
-                Attendance.date,
-                Attendance.period,
-                func.count(Attendance.id),
-                func.sum(db.case((Attendance.status == 'present', 1), else_=0))
-            ).group_by(Attendance.date, Attendance.period).all()
-            
-            return [
-                {
-                    'date': str(date),
-                    'period': period,
-                    'rate': round((present/total*100) if total > 0 else 0, 2)
-                }
-                for date, period, total, present in heatmap_data
-            ]
-        
-        elif data_type == 'grades':
-            # Grade distribution heatmap
-            grade_data = db.session.query(
-                Learner.grade,
-                Subject.name,
-                func.avg(Grade.score / Grade.max_score * 100)
-            ).join(Grade).join(Subject).group_by(Learner.grade, Subject.id).all()
-            
-            return [
-                {
-                    'grade': grade,
-                    'subject': subject,
-                    'avg_score': round(score, 2)
-                }
-                for grade, subject, score in grade_data
-            ]
-    
+            rows = db.session.query(Class.name, Attendance.date, func.count(Attendance.id), PRESENT).join(
+                Attendance, Attendance.class_id == Class.id).filter(
+                Attendance.date >= today() - timedelta(days=14)).group_by(
+                Class.name, Attendance.date).order_by(Attendance.date).all()
+            return [{'class': c, 'date': str(d), 'rate': rate(p, t)} for c, d, t, p in rows]
+        if data_type == 'grades':
+            rows = db.session.query(Learner.grade, Subject.name, func.avg(PERCENT)).select_from(Grade).join(
+                Learner, Grade.learner_id == Learner.id).join(Subject, Grade.subject_id == Subject.id).filter(
+                Grade.max_score > 0).group_by(Learner.grade, Subject.name).all()
+            return [{'grade': g, 'subject': s, 'avg_score': round(a, 2)} for g, s, a in rows]
+        return None
+
     def predict_student_performance(self, learner_id):
-        """Predict student performance using simple trend analysis"""
-        learner = Learner.query.get(learner_id)
-        if not learner:
-            return None
-        
-        # Get historical grades
-        grades = Grade.query.filter_by(learner_id=learner_id).order_by(Grade.date).all()
-        
-        if len(grades) < 3:
-            return {'prediction': 'Insufficient data', 'confidence': 0}
-        
-        # Simple linear regression for each subject
+        """Per-subject trend: a straight line through the learner's marks, extended by one"""
+        by_subject = defaultdict(list)
+        for g in Grade.query.filter_by(learner_id=learner_id).order_by(Grade.date, Grade.id):
+            if g.max_score and g.subject:
+                by_subject[g.subject.name].append(g.percentage)
+
         predictions = {}
-        subjects = set(g.subject_id for g in grades)
-        
-        for subject_id in subjects:
-            subject_grades = [g for g in grades if g.subject_id == subject_id]
-            if len(subject_grades) >= 3:
-                scores = [(i, (g.score / g.max_score) * 100) for i, g in enumerate(subject_grades)]
-                
-                # Simple trend calculation
-                x = [s[0] for s in scores]
-                y = [s[1] for s in scores]
-                
-                if len(x) > 1:
-                    slope = (y[-1] - y[0]) / (x[-1] - x[0]) if x[-1] != x[0] else 0
-                    next_score = min(100, max(0, y[-1] + slope))
-                    
-                    subject = Subject.query.get(subject_id)
-                    predictions[subject.name] = {
-                        'current_avg': sum(y) / len(y),
-                        'trend': 'improving' if slope > 0 else 'declining' if slope < 0 else 'stable',
-                        'predicted_next': round(next_score, 1),
-                        'confidence': min(90, len(subject_grades) * 20)
-                    }
-        
+        for name, y in by_subject.items():
+            n = len(y)
+            if n < 3:
+                continue
+            mean_x, mean_y = (n - 1) / 2, sum(y) / n
+            slope = sum((i - mean_x) * (v - mean_y) for i, v in enumerate(y)) / sum((i - mean_x) ** 2 for i in range(n))
+            predictions[name] = {
+                'current_avg': round(mean_y, 1),
+                'trend': 'improving' if slope > 1 else 'declining' if slope < -1 else 'stable',
+                'predicted_next': round(min(100, max(0, mean_y + slope * (n - mean_x))), 1),
+                'marks_used': n
+            }
         return predictions
-    
-    def get_recommendations(self, user_role, user_id):
-        """Generate personalized recommendations"""
-        recommendations = []
-        
-        if user_role == 'learner':
-            learner = Learner.query.filter_by(user_id=user_id).first()
-            if learner:
-                # Check attendance
-                attendance_rate = self.get_attendance_analytics()['overall_rate']
-                if attendance_rate < 85:
-                    recommendations.append({
-                        'type': 'attendance',
-                        'priority': 'high',
-                        'message': 'Your attendance is below 85%. Regular attendance is crucial for academic success.',
-                        'action': 'Review attendance record'
-                    })
-                
-                # Check for missing assignments
-                missing_submissions = db.session.query(Assignment).filter(
-                    Assignment.class_id == learner.class_id,
-                    ~Assignment.submissions.any(Submission.learner_id == learner.id),
-                    Assignment.due_date < datetime.utcnow()
-                ).count()
-                
-                if missing_submissions > 0:
-                    recommendations.append({
-                        'type': 'assignments',
-                        'priority': 'high',
-                        'message': f'You have {missing_submissions} overdue assignments.',
-                        'action': 'Submit assignments'
-                    })
-                
-                # Grade-based recommendations
-                low_grades = db.session.query(
-                    Subject.name,
-                    func.avg(Grade.score / Grade.max_score * 100).label('avg')
-                ).join(Grade).filter(
-                    Grade.learner_id == learner.id
-                ).group_by(Subject.id).having(func.avg(Grade.score / Grade.max_score * 100) < 60).all()
-                
-                for subject, avg in low_grades:
-                    recommendations.append({
-                        'type': 'academic',
-                        'priority': 'medium',
-                        'message': f'Your average in {subject} is {round(avg, 1)}%. Consider seeking extra help.',
-                        'action': f'Contact {subject} teacher'
-                    })
-        
-        elif user_role == 'teacher':
-            teacher = Teacher.query.filter_by(user_id=user_id).first()
-            if teacher:
-                # Check for ungraded assignments
-                ungraded = Submission.query.filter(
-                    Submission.assignment.has(Assignment.teacher_id == teacher.id),
-                    Submission.status == 'submitted',
-                    Submission.score.is_(None)
-                ).count()
-                
-                if ungraded > 0:
-                    recommendations.append({
-                        'type': 'grading',
-                        'priority': 'high',
-                        'message': f'You have {ungraded} assignments waiting to be graded.',
-                        'action': 'Grade assignments'
-                    })
-                
-                # Check classes with low performance
-                low_performing_classes = db.session.query(
-                    Class.name,
-                    func.avg(Grade.score / Grade.max_score * 100).label('avg')
-                ).join(Learner).join(Grade).filter(
-                    Class.teacher_id == teacher.id
-                ).group_by(Class.id).having(func.avg(Grade.score / Grade.max_score * 100) < 65).all()
-                
-                for class_name, avg in low_performing_classes:
-                    recommendations.append({
-                        'type': 'performance',
-                        'priority': 'medium',
-                        'message': f'Class {class_name} average is {round(avg, 1)}%. May need additional support.',
-                        'action': f'Review {class_name} performance'
-                    })
-        
-        elif user_role == 'admin':
-            # Admin recommendations
-            overdue_fees = Fee.query.filter(
-                Fee.due_date < datetime.utcnow().date(),
-                Fee.status != 'paid'
-            ).count()
-            
-            if overdue_fees > 0:
-                recommendations.append({
-                    'type': 'financial',
-                    'priority': 'high',
-                    'message': f'There are {overdue_fees} overdue fee payments.',
-                    'action': 'Review outstanding fees'
-                })
-            
-            # Check attendance issues
-            attendance_analytics = self.get_attendance_analytics()
-            if attendance_analytics['overall_rate'] < 90:
-                recommendations.append({
-                    'type': 'attendance',
-                    'priority': 'medium',
-                    'message': f'Overall attendance rate is {attendance_analytics["overall_rate"]}%.',
-                    'action': 'Review attendance policies'
-                })
-        
-        return recommendations
+
+    def get_recommendations(self, user):
+        """Things the user should act on, each with a page to open"""
+        items = []
+
+        def add(kind, priority, message, action, endpoint):
+            items.append({'type': kind, 'priority': priority, 'message': message, 'action': action, 'endpoint': endpoint})
+
+        if user.role == 'learner':
+            learner = user.learner_profile
+            if not learner:
+                return items
+            attendance = self.learner_attendance_rate(learner.id)
+            if attendance is not None and attendance < 85:
+                add('attendance', 'high', f'Your attendance is {attendance}%. Aim for 85% or more.',
+                    'View my dashboard', 'learner_dashboard')
+            missing = Assignment.query.filter(
+                Assignment.class_id == learner.class_id, Assignment.is_published.is_(True),
+                Assignment.due_date < local_now(),
+                ~Assignment.submissions.any(Submission.learner_id == learner.id)).count()
+            if missing:
+                add('assignments', 'high', f'You have {missing} overdue assignment(s).', 'Open assignments', 'view_assignments')
+            average = func.avg(PERCENT)
+            for subject, avg in db.session.query(Subject.name, average).join(
+                    Grade, Grade.subject_id == Subject.id).filter(
+                    Grade.learner_id == learner.id, Grade.max_score > 0).group_by(Subject.name).having(average < 60):
+                add('academic', 'medium', f'Your average in {subject} is {avg:.1f}%. Consider asking for extra help.',
+                    'Message a teacher', 'view_messages')
+
+        elif user.role == 'teacher' and user.teacher_profile:
+            teacher = user.teacher_profile
+            ungraded = Submission.query.join(Assignment).filter(
+                Assignment.teacher_id == teacher.id, Submission.score.is_(None)).count()
+            if ungraded:
+                add('grading', 'high', f'You have {ungraded} submission(s) waiting to be graded.',
+                    'Grade submissions', 'view_assignments')
+            average = func.avg(PERCENT)
+            for name, avg in db.session.query(Class.name, average).select_from(Grade).join(
+                    Learner, Grade.learner_id == Learner.id).join(Class, Learner.class_id == Class.id).filter(
+                    Class.teacher_id == teacher.id, Grade.max_score > 0).group_by(Class.name).having(average < 65):
+                add('performance', 'medium', f'Class {name} averages {avg:.1f}%. It may need extra support.',
+                    'View marks', 'view_grades')
+
+        elif user.role == 'admin':
+            overdue = Fee.query.filter(Fee.due_date < today(), Fee.status != 'paid').count()
+            if overdue:
+                add('financial', 'high', f'There are {overdue} overdue fee payments.', 'Review fees', 'manage.fees')
+            attendance = self.get_attendance_analytics()
+            if Attendance.query.count() and attendance['overall_rate'] < 90:
+                add('attendance', 'medium', f"Overall attendance is {attendance['overall_rate']}%.",
+                    'Open the register', 'manage.attendance')
+        return items

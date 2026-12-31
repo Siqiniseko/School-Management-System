@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ 'Edit user' if user else 'Add user' }}{% endblock %}
+{% block page_title %}{{ 'Edit user' if user else 'Add user' }}{% endblock %}
+{% block content %}
+<div class="content-card" style="max-width: 720px"><div class="card-body">
+{% if not user %}<form method="get" class="mb-3"><label class="form-label" for="r">Role</label><select class="form-select" id="r" name="role" onchange="this.form.submit()">{% for x in roles %}<option value="{{ x }}" {{ 'selected' if x == role }}>{{ x|title }}</option>{% endfor %}</select></form>{% endif %}
+<form method="post">{{ m.csrf() }}{% if not user %}<input type="hidden" name="role" value="{{ role }}">{% endif %}
+<div class="row"><div class="col-md-6">{{ m.input('full_name', 'Full name', user.full_name if user, attrs='maxlength=100') }}</div><div class="col-md-6">{{ m.input('username', 'Username', user.username if user, attrs='maxlength=80 autocomplete=off') }}</div>
+<div class="col-md-6">{{ m.input('email', 'Email', user.email if user, 'email') }}</div><div class="col-md-6">{{ m.input('phone', 'Phone', user.phone if user, 'tel', false, 'maxlength=20') }}</div>
+<div class="col-md-6">{{ m.input('password', 'New password' if user else 'Password', type='password', required=not user, attrs='minlength=8 autocomplete=new-password', help='Leave empty to keep the current one' if user else 'At least 8 characters') }}</div>
+{% if role == 'teacher' %}{% set p = user.teacher_profile if user else none %}
+<div class="col-md-6">{{ m.input('employee_id', 'Employee number', p.employee_id if p) }}</div><div class="col-md-6">{{ m.input('qualification', 'Qualification', p.qualification if p, required=false) }}</div><div class="col-md-6">{{ m.input('department', 'Department', p.department if p, required=false) }}</div>
+{% elif role == 'learner' %}{% set p = user.learner_profile if user else none %}{% set n = namespace(c=[], p=[]) %}{% for c in classes %}{% set n.c = n.c + [(c.id, c.name)] %}{% endfor %}{% for x in parents %}{% set n.p = n.p + [(x.id, x.user.full_name)] %}{% endfor %}
+<div class="col-md-6">{{ m.input('student_number', 'Student number', p.student_number if p) }}</div><div class="col-md-6">{{ m.select('class_id', 'Class', n.c, p.class_id if p, blank='Choose a class') }}</div>
+<div class="col-md-6">{{ m.select('parent_id', 'Parent or guardian', n.p, p.parent_id if p, false, 'None linked') }}</div><div class="col-md-6">{{ m.input('date_of_birth', 'Date of birth', p.date_of_birth if p, 'date', false) }}</div>
+<div class="col-md-6">{{ m.input('emergency_contact', 'Emergency contact number', p.emergency_contact if p, 'tel', false, 'maxlength=20') }}</div><div class="col-12">{{ m.textarea('medical_conditions', 'Medical conditions', p.medical_conditions if p, false, 2) }}</div>
+{% elif role == 'parent' %}{% set p = user.parent_profile if user else none %}
+<div class="col-md-6">{{ m.input('relationship', 'Relationship', p.relationship if p, required=false) }}</div><div class="col-md-6">{{ m.input('occupation', 'Occupation', p.occupation if p, required=false) }}</div>{% endif %}
+</div><button class="btn btn-primary">Save</button> <a class="btn btn-outline" href="{{ url_for('manage.users', role=role) }}">Cancel</a></form></div></div>
+{% endblock %}

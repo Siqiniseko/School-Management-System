@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Learner Dashboard{% endblock %}
+{% block page_title %}{{ learner.class_.name if learner.class_ else 'My dashboard' }}{% endblock %}
+{% block content %}
+{{ m.todo(recommendations) }}
+<div class="stats-grid">
+    {{ m.stat('Attendance', attendance.percentage ~ '%' if attendance.total else '-', attendance.present ~ ' of ' ~ attendance.total ~ ' days', 'success') }}
+    {{ m.stat('Absent', attendance.absent, attendance.late ~ ' times late', 'warning') }}
+    {{ m.stat('Assignments due', due|length) }}
+    {{ m.stat('Fees outstanding', outstanding_fees|money, kind='danger' if outstanding_fees else 'success') }}
+</div>
+<div class="row">
+    <div class="col-lg-8">
+        <div class="content-card">
+            <div class="card-header d-flex justify-content-between"><h5>Due next</h5><a class="small" href="{{ url_for('view_assignments') }}">All assignments</a></div>
+            <div class="card-body p-0">
+                {% if due %}<div class="table-responsive"><table class="table">{% for a in due %}
+                    <tr><td><strong>{{ a.title }}</strong><br><small class="text-muted">{{ a.subject.name }}</small></td><td class="text-nowrap">{{ a.due_date.strftime('%d %b, %H:%M') }}</td></tr>
+                {% endfor %}</table></div>{% else %}{{ m.empty('Nothing due') }}{% endif %}
+            </div>
+        </div>
+        <div class="content-card">
+            <div class="card-header d-flex justify-content-between"><h5>Recent marks</h5><a class="small" href="{{ url_for('view_grades') }}">All marks</a></div>
+            <div class="card-body p-0">{{ m.marks_table(recent_grades) }}</div>
+        </div>
+    </div>
+    <div class="col-lg-4">{{ m.lessons_card(lessons, false) }}{{ m.notices(notifications) }}</div>
+</div>
+{% endblock %}

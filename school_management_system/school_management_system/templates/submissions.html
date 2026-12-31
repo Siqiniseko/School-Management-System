@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Submissions{% endblock %}
+{% block page_title %}Submissions{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('view_assignments') }}">&larr; Assignments</a></p>
+<h2 class="h5">{{ assignment.title }} <span class="text-muted fw-normal">{{ assignment.class_.name }}, due {{ assignment.due_date.strftime('%d %b %Y, %H:%M') }}</span></h2>
+{% if assignment.late_penalty %}<p class="small text-muted">Late work loses {{ '%g'|format(assignment.late_penalty) }}%. Enter the full mark; the penalty is taken off for you.</p>{% endif %}
+{% for l in learners %}{% set s = submissions.get(l.id) %}
+<div class="content-card"><div class="card-body">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+        <strong>{{ l.user.full_name }}</strong>
+        <span>{% if not s %}<span class="badge badge-danger">Not submitted</span>{% else %}
+            <small class="text-muted">{{ s.submitted_at.strftime('%d %b, %H:%M') }}</small>
+            {% if s.is_late %}<span class="badge badge-warning">Late</span>{% endif %}
+            {% if s.score is not none %}<span class="badge badge-success">{{ '%g'|format(s.score) }}/{{ '%g'|format(assignment.max_score) }}</span>{% endif %}{% endif %}</span>
+    </div>
+    {% if s %}
+    {% if s.comments %}<p class="mb-1 mt-2">{{ s.comments }}</p>{% endif %}
+    <div class="my-2">{% for file in s.files|from_json %}<a class="me-3" href="{{ url_for('serve_file', filename='submissions/' ~ s.id ~ '/' ~ file) }}"><i class="fas fa-paperclip"></i> File {{ loop.index }} ({{ file.rsplit('.', 1)[1]|upper }})</a>{% endfor %}</div>
+    {% if current_user.role == 'teacher' %}
+    <form class="row g-2 align-items-end" method="post" action="{{ url_for('grade_submission', assignment_id=assignment.id) }}">{{ m.csrf() }}
+        <input type="hidden" name="learner_id" value="{{ l.id }}">
+        <div class="col-5 col-md-2"><label class="form-label small" for="sc{{ s.id }}">Mark / {{ '%g'|format(assignment.max_score) }}</label><input class="form-control" id="sc{{ s.id }}" type="number" step="any" min="0" max="{{ assignment.max_score }}" name="score" value="{{ '%g'|format(s.score) if s.score is not none and not (s.is_late and assignment.late_penalty) else '' }}" required></div>
+        <div class="col-md-6"><label class="form-label small" for="fb{{ s.id }}">Feedback</label><input class="form-control" id="fb{{ s.id }}" name="feedback" value="{{ s.feedback or '' }}"></div>
+        <div class="col-auto"><button class="btn btn-primary">Save mark</button></div>
+        <div class="col-auto"><button type="button" class="btn btn-outline-secondary" onclick="checkSimilarity({{ s.id }}, this)">Check similarity</button></div>
+    </form>
+    {% else %}<button type="button" class="btn btn-sm btn-outline-secondary" onclick="checkSimilarity({{ s.id }}, this)">Check similarity</button>{% endif %}
+    <div id="report{{ s.id }}" class="mt-2 small" aria-live="polite"></div>
+    {% endif %}
+</div></div>
+{% else %}<div class="content-card">{{ m.empty('This class has no learners') }}</div>{% endfor %}
+{% endblock %}
+{% block extra_js %}
+<script>
+async function checkSimilarity(id, button) {
+    const box = document.getElementById('report' + id);
+    button.disabled = true;
+    box.textContent = 'Checking…';
+    try {
+        const { report } = await api('/api/plagiarism/check/' + id, { method: 'POST' });
+        const matches = report.matches.internal.map(m => `${escapeHtml(m.learner)} ${m.similarity_score}%`).join(', ');
+        const phrases = report.details.ai_indicators.map(escapeHtml).join(', ');
+        box.innerHTML = `<div class="alert alert-${report.risk_level === 'low' ? 'success' : 'warning'} mb-0">
+            <strong>${report.overall_similarity}% similar</strong> to the closest of ${report.details.compared_with} other submission(s).
+            ${matches ? 'Matches: ' + matches + '.' : ''}
+            ${phrases ? '<br>Stock phrases found (a hint, not proof of AI use): ' + phrases + '.' : ''}
+            <br><span class="text-muted">Compares classmates' work only. The web is not searched.</span></div>`;
+    } catch (error) {
+        box.textContent = error.message;
+    }
+    button.disabled = false;
+}
+</script>
+{% endblock %}

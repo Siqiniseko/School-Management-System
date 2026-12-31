@@ -1,15 +1,11 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block page_title %}My assignments{% endblock %}
 
 {% block title %}My Assignments - School Management{% endblock %}
 
 {% block content %}
 <div class="container-fluid">
-    <div class="d-sm-flex align-items-center justify-content-between mb-4">
-        <h1 class="h3 mb-0 text-gray-800">
-            <i class="fas fa-tasks"></i> My Assignments
-        </h1>
-    </div>
-
     <div class="row">
         <div class="col-md-8">
             <div class="card shadow mb-4">
@@ -18,7 +14,7 @@
                 </div>
                 <div class="card-body">
                     {% for assignment in assignments %}
-                    {% set submission = assignment.submissions.filter_by(learner_id=learner.id).first() %}
+                    {% set submission = submissions.get(assignment.id) %}
                     <div class="assignment-item mb-4 p-3 border rounded">
                         <div class="d-flex justify-content-between align-items-start">
                             <div>
@@ -30,7 +26,7 @@
                             </div>
                             <div>
                                 {% if submission %}
-                                    {% if submission.score %}
+                                    {% if submission.score is not none %}
                                         <span class="badge bg-success">Graded: {{ submission.score }}/{{ assignment.max_score }}</span>
                                     {% else %}
                                         <span class="badge bg-info">Submitted</span>
@@ -38,31 +34,35 @@
                                 {% elif assignment.due_date < now %}
                                     <span class="badge bg-danger">Overdue</span>
                                 {% else %}
-                                    <span class="badge bg-warning">Pending</span>
+                                    <span class="badge bg-warning text-dark">Pending</span>
                                 {% endif %}
                             </div>
                         </div>
                         
                         <p class="mt-2">{{ assignment.description }}</p>
+                        {% if assignment.instructions %}<p><strong>Instructions:</strong> {{ assignment.instructions }}</p>{% endif %}
+                        {% for file in assignment.attachments|from_json %}
+                        <a class="d-block mb-2" href="{{ url_for('serve_file', filename='assignments/' ~ assignment.id ~ '/' ~ file) }}"><i class="fas fa-paperclip"></i> Attachment {{ loop.index }}</a>
+                        {% endfor %}
                         
                         {% if submission %}
                             <div class="submission-details mt-3 p-3 bg-light rounded">
                                 <h6>Your Submission</h6>
                                 <p><strong>Submitted:</strong> {{ submission.submitted_at.strftime('%Y-%m-%d %H:%M') }}</p>
                                 {% if submission.is_late %}
-                                    <span class="badge bg-warning">Late Submission</span>
+                                    <span class="badge bg-warning text-dark">Late Submission</span>
                                 {% endif %}
                                 
                                 {% if submission.files %}
                                     <p><strong>Files:</strong></p>
                                     <ul>
                                     {% for file in submission.files|from_json %}
-                                        <li><a href="{{ url_for('serve_file', filename='submissions/' + submission.id|string + '/' + file) }}">{{ file }}</a></li>
+                                        <li><a href="{{ url_for('serve_file', filename='submissions/' + submission.id|string + '/' + file) }}">File {{ loop.index }} ({{ file.rsplit('.', 1)[1]|upper }})</a></li>
                                     {% endfor %}
                                     </ul>
                                 {% endif %}
                                 
-                                {% if submission.score %}
+                                {% if submission.score is not none %}
                                     <div class="grade-info mt-2">
                                         <p><strong>Score:</strong> {{ submission.score }}/{{ assignment.max_score }}</p>
                                         {% if submission.feedback %}
@@ -71,13 +71,16 @@
                                     </div>
                                 {% endif %}
                             </div>
+                        {% elif assignment.due_date < now and not assignment.allow_late_submission %}
+                            <p class="text-muted mb-0">Submissions are closed.</p>
                         {% else %}
+                            {% if assignment.allow_late_submission and assignment.late_penalty %}<p class="small text-muted">Late work loses {{ '%g'|format(assignment.late_penalty) }}%.</p>{% endif %}
                             <button class="btn btn-primary btn-sm" onclick="showSubmitModal({{ assignment.id }})">
                                 <i class="fas fa-upload"></i> Submit Assignment
                             </button>
                         {% endif %}
                     </div>
-                    {% endfor %}
+                    {% else %}{{ m.empty('No assignments yet') }}{% endfor %}
                 </div>
             </div>
         </div>
@@ -114,7 +117,7 @@
                     <h6 class="m-0 font-weight-bold text-primary">Assignment Stats</h6>
                 </div>
                 <div class="card-body">
-                    <canvas id="assignmentStatsChart"></canvas>
+                    <div class="chart-box" style="height: 220px"><canvas id="assignmentStatsChart" role="img" aria-label="Submitted, pending and graded assignments"></canvas></div>
                 </div>
             </div>
         </div>
@@ -130,6 +133,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form id="submitForm" method="POST" enctype="multipart/form-data">
+                {{ m.csrf() }}
                 <div class="modal-body">
                     <div class="mb-3">
                         <label class="form-label">Upload Files</label>
@@ -150,33 +154,22 @@
     </div>
 </div>
 
+{% endblock %}
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
 <script>
 function showSubmitModal(assignmentId) {
-    const modal = new bootstrap.Modal(document.getElementById('submitModal'));
-    const form = document.getElementById('submitForm');
-    form.action = `/assignments/${assignmentId}/submit`;
-    modal.show();
+    document.getElementById('submitForm').action = `/assignments/${assignmentId}/submit`;
+    new bootstrap.Modal(document.getElementById('submitModal')).show();
 }
 
-// Assignment stats chart
-const ctx = document.getElementById('assignmentStatsChart').getContext('2d');
-new Chart(ctx, {
+new Chart(document.getElementById('assignmentStatsChart'), {
     type: 'doughnut',
     data: {
         labels: ['Submitted', 'Pending', 'Graded'],
-        datasets: [{
-            data: [
-                {{ assignments|selectattr('submissions')|list|length }},
-                {{ assignments|rejectattr('submissions')|list|length }},
-                {{ assignments|selectattr('submissions')|selectattr('score')|list|length }}
-            ],
-            backgroundColor: ['#1cc88a', '#f6c23e', '#4e73df']
-        }]
+        datasets: [{ data: {{ stats|tojson }}, backgroundColor: ['#10b981', '#f59e0b', '#2563eb'] }]
     },
-    options: {
-        responsive: true,
-        maintainAspectRatio: false
-    }
+    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
 });
 </script>
 {% endblock %}

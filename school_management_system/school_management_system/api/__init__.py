@@ -14,7 +14,7 @@ mobile_api = Blueprint('mobile_api', __name__)
 api = Api(mobile_api)
 
 # Auth endpoints
-api.add_resource(MobileAuthResource, '/auth/login', '/auth/register')
+api.add_resource(MobileAuthResource, '/auth/login')
 api.add_resource(TokenRefreshResource, '/auth/refresh')
 
 # Dashboard
@@ -25,7 +25,7 @@ api.add_resource(MobileAssignmentResource, '/assignments', '/assignments/<int:as
 api.add_resource(MobileSubmissionResource, '/assignments/<int:assignment_id>/submit')
 
 # Attendance
-api.add_resource(MobileAttendanceResource, '/attendance', '/attendance/<int:attendance_id>')
+api.add_resource(MobileAttendanceResource, '/attendance')
 
 # Grades
 api.add_resource(MobileGradeResource, '/grades', '/grades/<int:grade_id>')
@@ -37,7 +37,7 @@ api.add_resource(MobileMessageResource, '/messages', '/messages/<int:message_id>
 api.add_resource(MobileTimetableResource, '/timetable')
 
 # Payments
-api.add_resource(MobilePaymentResource, '/payments', '/payments/<string:transaction_id>')
+api.add_resource(MobilePaymentResource, '/payments')
 
 # Virtual Classes
 api.add_resource(MobileVirtualClassResource, '/virtual-classes', '/virtual-classes/<int:class_id>')

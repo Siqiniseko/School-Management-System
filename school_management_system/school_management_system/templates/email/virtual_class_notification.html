@@ -1,0 +1,14 @@
+{% extends "email/base.html" %}
+
+{% block title %}Virtual class scheduled{% endblock %}
+
+{% block content %}
+<h2>{{ virtual_class.title }}</h2>
+<p>Dear {{ learner.user.full_name }},</p>
+<div class="alert alert-info">
+Teacher: {{ teacher.user.full_name }}<br>
+Starts: {{ virtual_class.start_time.strftime("%d %B %Y at %H:%M") }}<br>
+Duration: {{ virtual_class.duration }} minutes
+</div>
+<a href="{{ url_for('virtual_class', _external=True) }}" class="button">Open the virtual classroom</a>
+{% endblock %}

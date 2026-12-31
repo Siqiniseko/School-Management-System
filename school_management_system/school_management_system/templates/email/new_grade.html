@@ -14,7 +14,7 @@
     Subject: {{ grade.subject.name }}<br>
     Assessment: {{ grade.assessment_type|title }}<br>
     Score: {{ grade.score }}/{{ grade.max_score }} ({{ (grade.score/grade.max_score*100)|round(1) }}%)<br>
-    Grade Letter: {{ grade.grade_letter }}
+    Grade Letter: {{ grade.grade_letter or "-" }}
 </div>
 
 {% if grade.remarks %}
@@ -25,4 +25,4 @@
 <a href="{{ url_for('learner_dashboard', _external=True) }}" class="button">View Full Report</a>
 
 <p>Keep up the good work!</p>
-{% endblock %}
+{% endblock %}

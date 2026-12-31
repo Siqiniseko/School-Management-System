@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Capture marks{% endblock %}
+{% block page_title %}Capture marks{% endblock %}
+{% block content %}
+{% if cls %}<form method="get" class="mb-3"><select class="form-select w-auto" name="class_id" aria-label="Class" onchange="this.form.submit()">{% for c in classes %}<option value="{{ c.id }}" {{ 'selected' if c.id == cls.id }}>{{ c.name }}</option>{% endfor %}</select></form>
+{% if subjects and learners %}<form method="post">{{ m.csrf() }}<input type="hidden" name="class_id" value="{{ cls.id }}">
+{% set n = namespace(s=[], a=[], q=[]) %}{% for s in subjects %}{% set n.s = n.s + [(s.id, s.name)] %}{% endfor %}{% for x in assessment_types %}{% set n.a = n.a + [(x, x|title)] %}{% endfor %}{% for x in terms %}{% set n.q = n.q + [(x, x)] %}{% endfor %}
+<div class="content-card"><div class="card-body row"><div class="col-md-4">{{ m.select('subject_id', 'Subject', n.s) }}</div><div class="col-6 col-md-4">{{ m.select('assessment_type', 'Assessment', n.a, 'test') }}</div><div class="col-6 col-md-4">{{ m.select('term', 'Term', n.q, current_term) }}</div><div class="col-6 col-md-4">{{ m.input('date', 'Date', today, 'date') }}</div><div class="col-3 col-md-4">{{ m.input('max_score', 'Out of', 100, 'number', attrs='min=1 max=1000 step=any') }}</div><div class="col-3 col-md-4">{{ m.input('weight', 'Weight', 1, 'number', attrs='min=0.1 max=100 step=any') }}</div></div></div>
+<div class="content-card"><div class="table-responsive"><table class="table"><thead><tr><th>Learner</th><th>Mark</th><th>Remark</th></tr></thead><tbody>{% for l in learners %}<tr><td>{{ l.user.full_name }}</td><td><input class="form-control" style="width: 90px" type="number" min="0" step="any" name="score_{{ l.id }}" aria-label="Mark for {{ l.user.full_name }}"></td><td><input class="form-control" name="remarks_{{ l.id }}" aria-label="Remark for {{ l.user.full_name }}"></td></tr>{% endfor %}</tbody></table></div><div class="p-3"><button class="btn btn-primary">Save marks</button> <small class="text-muted">Leave a mark empty to skip a learner.</small></div></div></form>
+{% else %}<div class="content-card">{{ m.empty('This class has no learners, or no subjects you teach. An administrator can add subjects under Classes.') }}</div>{% endif %}{% else %}<div class="content-card">{{ m.empty('There are no classes yet') }}</div>{% endif %}
+{% endblock %}

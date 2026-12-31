@@ -1,8 +1,5 @@
-from twilio.rest import Client
 import os
-from models import db, SMSNotification, User
-from datetime import datetime
-import africastalking
+from models import db, SMSNotification
 
 class SMSService:
     def __init__(self):
@@ -19,9 +16,11 @@ class SMSService:
         self.use_africastalking = bool(self.at_username)
         
         if self.use_twilio:
+            from twilio.rest import Client
             self.twilio_client = Client(self.twilio_account_sid, self.twilio_auth_token)
         
         if self.use_africastalking:
+            import africastalking
             africastalking.initialize(self.at_username, self.at_api_key)
             self.at_sms = africastalking.SMS
     
@@ -93,12 +92,14 @@ class SMSService:
     def format_phone_number(self, phone):
         """Format phone number to international format"""
         # Remove any non-digit characters
-        phone = ''.join(filter(str.isdigit, phone))
+        phone = ''.join(filter(str.isdigit, str(phone)))
+        if phone.startswith('00'):  # 0027... is the same as +27...
+            phone = phone[2:]
         
         # South African numbers
         if phone.startswith('0'):
             phone = '+27' + phone[1:]
-        elif not phone.startswith('+'):
+        else:
             phone = '+' + phone
         
         return phone

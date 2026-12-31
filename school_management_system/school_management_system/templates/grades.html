@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Marks{% endblock %}
+{% block page_title %}Marks{% endblock %}
+{% block content %}
+{% if classes %}<div class="d-flex justify-content-between flex-wrap gap-2 mb-3"><form method="get"><select class="form-select" name="class_id" aria-label="Class" onchange="this.form.submit()"><option value="">All classes</option>{% for c in classes %}<option value="{{ c.id }}" {{ 'selected' if c.id == class_id }}>{{ c.name }}</option>{% endfor %}</select></form>
+    <a class="btn btn-primary" href="{{ url_for('manage.marks', class_id=class_id) }}">Capture marks</a></div>{% endif %}
+<div class="content-card"><div class="card-body p-0">{{ m.marks_table(grades, current_user.role != 'learner', current_user.role in ('admin', 'teacher')) }}</div></div>
+{% endblock %}

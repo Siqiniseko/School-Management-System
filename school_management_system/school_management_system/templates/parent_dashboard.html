@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Parent Dashboard{% endblock %}
+{% block page_title %}My children{% endblock %}
+{% block content %}
+<div class="row">
+    <div class="col-lg-8">
+        {% for c in children_data %}
+        <div class="content-card">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <h5>{{ c.learner.user.full_name }} <span class="text-muted fw-normal">{{ c.learner.class_.name if c.learner.class_ else '' }}</span></h5>
+                <a class="btn btn-sm btn-outline-primary" href="{{ url_for('manage.learner', learner_id=c.learner.id) }}">Full record</a>
+            </div>
+            <div class="card-body">
+                <div class="stats-grid">
+                    {{ m.stat('Attendance', c.attendance.percentage ~ '%' if c.attendance.total else '-', c.attendance.absent ~ ' days absent', 'success') }}
+                    {{ m.stat('Fees paid', c.paid_fees|money, 'of ' ~ c.total_fees|money) }}
+                    {{ m.stat('Outstanding', c.outstanding_fees|money, kind='danger' if c.outstanding_fees else 'success') }}
+                </div>
+                {% if c.outstanding_fees %}<a class="btn btn-primary mb-3" href="{{ url_for('payments') }}">Pay fees</a>{% endif %}
+                {{ m.marks_table(c.recent_grades) }}
+            </div>
+        </div>
+        {% else %}<div class="content-card">{{ m.empty('No children are linked to your account yet. Please contact the school office.') }}</div>{% endfor %}
+    </div>
+    <div class="col-lg-4">{{ m.notices(notifications) }}</div>
+</div>
+{% endblock %}

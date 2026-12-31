@@ -1,14 +1,17 @@
 from flask_restful import Resource
-from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, User, Learner, Teacher, Assignment, Submission, Attendance, Fee, Notification
+from flask_jwt_extended import jwt_required
+from access import unread_notifications_for
+from api.common import api_user, my_profile
+from models import (db, User, Learner, Teacher, Class, Subject, Grade, Assignment, Submission, Attendance, Fee,
+                    TimetableEntry, VirtualClass)
 from sqlalchemy import func
-from datetime import datetime, timedelta
+from datetime import timedelta
+from timeutils import local_now
 
 class MobileDashboardResource(Resource):
     @jwt_required()
     def get(self):
-        current_user_id = get_jwt_identity()
-        user = User.query.get(current_user_id)
+        user = api_user()
         
         if user.role == 'learner':
             return self.get_learner_dashboard(user)
@@ -16,18 +19,19 @@ class MobileDashboardResource(Resource):
             return self.get_teacher_dashboard(user)
         elif user.role == 'parent':
             return self.get_parent_dashboard(user)
-        else:
+        elif user.role in ('admin', 'accountant'):
             return self.get_admin_dashboard(user)
+        return {'error': 'Unknown role'}, 403
     
     def get_learner_dashboard(self, user):
-        learner = Learner.query.filter_by(user_id=user.id).first()
+        learner = my_profile(user)
         
         # Upcoming assignments
         upcoming_assignments = Assignment.query.filter_by(
             class_id=learner.class_id,
             is_published=True
         ).filter(
-            Assignment.due_date > datetime.utcnow()
+            Assignment.due_date > local_now()
         ).order_by(Assignment.due_date).limit(5).all()
         
         # Recent grades
@@ -38,7 +42,7 @@ class MobileDashboardResource(Resource):
         ).order_by(Grade.date.desc()).limit(5).all()
         
         # Attendance summary
-        thirty_days_ago = datetime.utcnow().date() - timedelta(days=30)
+        thirty_days_ago = local_now().date() - timedelta(days=30)
         attendance_summary = db.session.query(
             func.count(Attendance.id).label('total'),
             func.sum(db.case((Attendance.status == 'present', 1), else_=0)).label('present')
@@ -52,14 +56,11 @@ class MobileDashboardResource(Resource):
         # Today's timetable
         today_entries = TimetableEntry.query.filter_by(
             class_id=learner.class_id,
-            day_of_week=datetime.utcnow().weekday()
+            day_of_week=local_now().weekday()
         ).order_by(TimetableEntry.period).all()
         
         # Unread notifications
-        unread_count = Notification.query.filter_by(
-            target_user_id=user.id,
-            is_read=False
-        ).count()
+        unread_count = unread_notifications_for(user).count()
         
         return {
             'learner': {
@@ -80,8 +81,8 @@ class MobileDashboardResource(Resource):
                 'subject': s.name,
                 'score': g.score,
                 'max_score': g.max_score,
-                'percentage': round(g.score / g.max_score * 100, 1),
-                'date': g.date.isoformat()
+                'percentage': g.percentage,
+                'date': g.date.isoformat() if g.date else None
             } for g, s in recent_grades],
             'attendance_rate': round(attendance_rate, 1),
             'today_timetable': [{
@@ -96,10 +97,10 @@ class MobileDashboardResource(Resource):
         }, 200
     
     def get_teacher_dashboard(self, user):
-        teacher = Teacher.query.filter_by(user_id=user.id).first()
+        teacher = my_profile(user)
         
         # Classes today
-        today = datetime.utcnow().weekday()
+        today = local_now().weekday()
         today_classes = TimetableEntry.query.filter_by(
             teacher_id=teacher.id,
             day_of_week=today
@@ -117,7 +118,7 @@ class MobileDashboardResource(Resource):
             teacher_id=teacher.id,
             is_active=True
         ).filter(
-            VirtualClass.start_time > datetime.utcnow()
+            VirtualClass.end_time > local_now()
         ).order_by(VirtualClass.start_time).limit(3).all()
         
         # Class performance summary
@@ -126,9 +127,9 @@ class MobileDashboardResource(Resource):
         for cls in classes:
             avg_grade = db.session.query(
                 func.avg(Grade.score / Grade.max_score * 100)
-            ).join(Learner).filter(
+            ).join(Learner, Grade.learner_id == Learner.id).filter(
                 Learner.class_id == cls.id,
-                Grade.recorded_at >= datetime.utcnow() - timedelta(days=30)
+                Grade.recorded_at >= local_now() - timedelta(days=30)
             ).scalar()
             
             class_performance.append({
@@ -165,7 +166,7 @@ class MobileDashboardResource(Resource):
         }, 200
     
     def get_parent_dashboard(self, user):
-        parent = Parent.query.filter_by(user_id=user.id).first()
+        parent = my_profile(user)
         children_data = []
         
         for child in parent.children:
@@ -175,7 +176,7 @@ class MobileDashboardResource(Resource):
             ).order_by(Grade.date.desc()).limit(3).all()
             
             # Attendance
-            thirty_days_ago = datetime.utcnow().date() - timedelta(days=30)
+            thirty_days_ago = local_now().date() - timedelta(days=30)
             attendance = db.session.query(
                 func.count(Attendance.id).label('total'),
                 func.sum(db.case((Attendance.status == 'present', 1), else_=0)).label('present')
@@ -199,7 +200,7 @@ class MobileDashboardResource(Resource):
                 'recent_grades': [{
                     'subject': g.subject.name,
                     'score': f"{g.score}/{g.max_score}",
-                    'percentage': round(g.score / g.max_score * 100, 1)
+                    'percentage': g.percentage
                 } for g in recent_grades],
                 'attendance_rate': round(attendance_rate, 1),
                 'fee_status': {
@@ -224,7 +225,7 @@ class MobileDashboardResource(Resource):
         total_classes = Class.query.count()
         
         # Today's attendance
-        today = datetime.utcnow().date()
+        today = local_now().date()
         attendance = db.session.query(
             func.count(Attendance.id).label('total'),
             func.sum(db.case((Attendance.status == 'present', 1), else_=0)).label('present')

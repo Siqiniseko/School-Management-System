@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ code }}{% endblock %}
+{% block page_title %}{{ code }}{% endblock %}
+{% block content %}
+<div class="content-card"><div class="card-body text-center py-5">
+    <h2 class="h4">{{ message }}</h2>
+    <a class="btn btn-primary mt-3" href="{{ url_for('index') }}">Go to the start page</a>
+</div></div>
+{% endblock %}

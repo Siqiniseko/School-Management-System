@@ -1,5 +1,31 @@
 // Main JavaScript file for School Management System
 
+// Make text safe to place inside HTML
+function escapeHtml(value) {
+    const div = document.createElement('div');
+    div.textContent = value ?? '';
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// fetch() with the CSRF token; resolves to JSON and throws the server's error message
+async function api(url, options = {}) {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+    const headers = { 'X-CSRFToken': token, 'X-Requested-With': 'fetch', ...options.headers };
+    if (options.json !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        options.body = JSON.stringify(options.json);
+    }
+    const response = await fetch(url, { ...options, headers });
+    if (response.redirected && response.url.includes('/login')) {
+        location.href = '/login';
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(data.error || 'Something went wrong. Please try again.');
+    }
+    return data;
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     // Initialize tooltips
     var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
@@ -15,7 +41,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Auto-hide alerts after 5 seconds
     setTimeout(function() {
-        var alerts = document.querySelectorAll('.alert:not(.alert-important)');
+        var alerts = document.querySelectorAll('.alert-dismissible:not(.alert-danger)');
         alerts.forEach(function(alert) {
             var bsAlert = new bootstrap.Alert(alert);
             bsAlert.close();
@@ -41,111 +67,51 @@ document.addEventListener('DOMContentLoaded', function() {
         }, false);
     });
 
-    // Confirm delete actions
-    document.querySelectorAll('.confirm-delete').forEach(function(element) {
-        element.addEventListener('click', function(e) {
-            if (!confirm('Are you sure you want to delete this item? This action cannot be undone.')) {
-                e.preventDefault();
-            }
+    // Ask before submitting forms marked data-confirm
+    document.querySelectorAll('form[data-confirm]').forEach(function(form) {
+        form.addEventListener('submit', function(event) {
+            if (!confirm(form.dataset.confirm)) event.preventDefault();
         });
     });
-
-    // Password strength meter
-    const passwordInput = document.getElementById('password');
-    if (passwordInput) {
-        passwordInput.addEventListener('input', function() {
-            const strength = calculatePasswordStrength(this.value);
-            updatePasswordStrengthMeter(strength);
-        });
+    
+    // Sidebar on small screens
+    const sidebar = document.getElementById('sidebar');
+    const toggle = document.getElementById('menuToggle');
+    if (sidebar && toggle) {
+        const setOpen = open => {
+            sidebar.classList.toggle('open', open);
+            toggle.setAttribute('aria-expanded', open);
+        };
+        toggle.addEventListener('click', () => setOpen(!sidebar.classList.contains('open')));
+        document.getElementById('sidebarBackdrop').addEventListener('click', () => setOpen(false));
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') setOpen(false); });
     }
-
-    // Date picker initialization
-    const dateInputs = document.querySelectorAll('input[type="date"]');
-    dateInputs.forEach(function(input) {
-        if (!input.value) {
-            const today = new Date();
-            const yyyy = today.getFullYear();
-            const mm = String(today.getMonth() + 1).padStart(2, '0');
-            const dd = String(today.getDate()).padStart(2, '0');
-            input.value = `${yyyy}-${mm}-${dd}`;
-        }
-    });
 });
 
-// Load notifications function
-function loadNotifications() {
-    fetch('/api/notifications/recent')
-        .then(response => response.json())
-        .then(data => {
-            const count = data.length;
-            const countBadge = document.getElementById('notificationCount');
-            if (countBadge) {
-                countBadge.textContent = count;
-                countBadge.style.display = count > 0 ? 'inline' : 'none';
-            }
-            
-            const list = document.getElementById('notificationList');
-            if (list) {
-                if (count === 0) {
-                    list.innerHTML = '<div class="dropdown-item text-muted">No new notifications</div>';
-                } else {
-                    list.innerHTML = data.map(n => `
-                        <a class="dropdown-item" href="#" onclick="markNotificationRead(${n.id})">
-                            <strong>${n.title}</strong><br>
-                            <small class="text-muted">${n.message.substring(0, 50)}...</small><br>
-                            <small class="text-muted">${n.created_at}</small>
-                        </a>
-                    `).join('');
-                }
-            }
-        })
-        .catch(error => console.error('Error loading notifications:', error));
+// Load unread notifications into the bell menu
+async function loadNotifications() {
+    try {
+        const data = await api('/api/notifications/recent');
+        const badge = document.getElementById('notificationCount');
+        badge.textContent = data.count;
+        badge.hidden = data.count === 0;
+        document.getElementById('notificationList').innerHTML = data.items.map(n => `
+            <button type="button" class="dropdown-item" onclick="markNotificationRead(${n.id})">
+                <strong>${escapeHtml(n.title)}</strong><br>
+                <small>${escapeHtml(n.message.length > 90 ? n.message.slice(0, 90) + '…' : n.message)}</small><br>
+                <small class="text-muted">${escapeHtml(n.created_at)}</small>
+            </button>`).join('') || '<div class="dropdown-item-text text-muted">No new notifications</div>';
+    } catch (error) {
+        console.error('Error loading notifications:', error);
+    }
 }
 
 // Mark notification as read
-function markNotificationRead(notificationId) {
-    fetch(`/api/notifications/${notificationId}/read`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            loadNotifications();
-        }
-    })
-    .catch(error => console.error('Error marking notification as read:', error));
-}
-
-// Calculate password strength
-function calculatePasswordStrength(password) {
-    let strength = 0;
-    
-    if (password.length >= 8) strength++;
-    if (password.match(/[a-z]+/)) strength++;
-    if (password.match(/[A-Z]+/)) strength++;
-    if (password.match(/[0-9]+/)) strength++;
-    if (password.match(/[$@#&!]+/)) strength++;
-    
-    return strength;
-}
-
-// Update password strength meter
-function updatePasswordStrengthMeter(strength) {
-    const meter = document.getElementById('passwordStrength');
-    const text = document.getElementById('passwordStrengthText');
-    
-    if (meter && text) {
-        const percentages = ['0%', '25%', '50%', '75%', '100%'];
-        const colors = ['danger', 'warning', 'info', 'primary', 'success'];
-        const messages = ['Very Weak', 'Weak', 'Fair', 'Good', 'Strong'];
-        
-        meter.style.width = percentages[strength];
-        meter.className = `progress-bar bg-${colors[strength]}`;
-        text.textContent = messages[strength];
-        text.className = `text-${colors[strength]}`;
+async function markNotificationRead(notificationId) {
+    try {
+        await api(`/api/notifications/${notificationId}/read`, { method: 'POST' });
+    } finally {
+        loadNotifications();
     }
 }
 

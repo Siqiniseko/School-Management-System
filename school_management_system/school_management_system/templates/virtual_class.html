@@ -1,174 +1,23 @@
 {% extends "base.html" %}
-
-{% block title %}Virtual Classroom - SA School Management{% endblock %}
-
-{% block page_title %}Virtual Classroom{% endblock %}
-
+{% import "_macros.html" as m with context %}
+{% block title %}Virtual classroom{% endblock %}
+{% block page_title %}Virtual classroom{% endblock %}
 {% block content %}
-<div class="container-fluid">
-    <div class="row">
-        <div class="col-lg-8">
-            <!-- Upcoming Classes -->
-            <div class="content-card">
-                <div class="card-header">
-                    <h5><i class="fas fa-video me-2"></i>Upcoming Virtual Classes</h5>
-                </div>
-                <div class="card-body p-0">
-                    {% if upcoming_classes %}
-                    <div class="list-group list-group-flush">
-                        {% for vc in upcoming_classes %}
-                        <div class="list-group-item">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <h6 class="mb-1">{{ vc.title }}</h6>
-                                    <p class="mb-1 small">
-                                        <i class="fas fa-users me-1"></i> {{ vc.class_.name }}
-                                        <i class="fas fa-book ms-3 me-1"></i> {{ vc.subject.name if vc.subject else 'General' }}
-                                    </p>
-                                    <p class="mb-0 small text-muted">
-                                        <i class="far fa-clock me-1"></i> 
-                                        {{ vc.start_time.strftime('%d %b %Y, %H:%M') }} ({{ vc.duration }} mins)
-                                    </p>
-                                </div>
-                                <div>
-                                    {% if vc.start_time <= now <= vc.end_time %}
-                                    <a href="{{ vc.meeting_url }}" target="_blank" class="btn btn-success">
-                                        <i class="fas fa-play"></i> Join Now
-                                    </a>
-                                    {% else %}
-                                    <button class="btn btn-outline-primary" disabled>
-                                        Starts {{ vc.start_time.strftime('%H:%M') }}
-                                    </button>
-                                    {% endif %}
-                                </div>
-                            </div>
-                            {% if vc.meeting_password %}
-                            <div class="mt-2">
-                                <small class="text-muted">
-                                    <i class="fas fa-key"></i> Meeting ID: {{ vc.meeting_id }} | 
-                                    Password: {{ vc.meeting_password }}
-                                </small>
-                            </div>
-                            {% endif %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <p class="text-muted text-center py-4">No upcoming virtual classes</p>
-                    {% endif %}
-                </div>
-            </div>
-            
-            <!-- Class Recordings -->
-            <div class="content-card mt-4">
-                <div class="card-header">
-                    <h5><i class="fas fa-play-circle me-2"></i>Class Recordings</h5>
-                </div>
-                <div class="card-body">
-                    <p class="text-muted">Recordings will appear here after the class ends</p>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Sidebar -->
-        <div class="col-lg-4">
-            {% if current_user.role == 'teacher' or current_user.role == 'admin' %}
-            <!-- Schedule New Class -->
-            <div class="content-card">
-                <div class="card-header">
-                    <h5>Schedule New Class</h5>
-                </div>
-                <div class="card-body">
-                    <form id="scheduleClassForm">
-                        <div class="mb-3">
-                            <label class="form-label">Title</label>
-                            <input type="text" class="form-control" name="title" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Class</label>
-                            <select class="form-select" name="class_id" required>
-                                <option value="">Select Class</option>
-                                <!-- Classes will be loaded here -->
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Subject (Optional)</label>
-                            <select class="form-select" name="subject_id">
-                                <option value="">Select Subject</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Start Time</label>
-                            <input type="datetime-local" class="form-control" name="start_time" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Duration (minutes)</label>
-                            <input type="number" class="form-control" name="duration" value="60">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Platform</label>
-                            <select class="form-select" name="platform">
-                                <option value="zoom">Zoom</option>
-                                <option value="google_meet">Google Meet</option>
-                            </select>
-                        </div>
-                        <button type="submit" class="btn btn-primary w-100">
-                            <i class="fas fa-calendar-plus"></i> Schedule Class
-                        </button>
-                    </form>
-                </div>
-            </div>
-            {% endif %}
-            
-            <!-- Quick Tips -->
-            <div class="content-card mt-4">
-                <div class="card-header">
-                    <h5>Virtual Class Tips</h5>
-                </div>
-                <div class="card-body">
-                    <ul class="list-unstyled">
-                        <li class="mb-3">
-                            <i class="fas fa-check-circle text-success"></i>
-                            Test your audio and video before joining
-                        </li>
-                        <li class="mb-3">
-                            <i class="fas fa-check-circle text-success"></i>
-                            Find a quiet space with good lighting
-                        </li>
-                        <li class="mb-3">
-                            <i class="fas fa-check-circle text-success"></i>
-                            Mute your microphone when not speaking
-                        </li>
-                        <li class="mb-3">
-                            <i class="fas fa-check-circle text-success"></i>
-                            Use the chat feature for questions
-                        </li>
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
+{% set staff = current_user.role in ('teacher', 'admin') %}
+<div class="row"><div class="{{ 'col-lg-8' if staff else 'col-12' }}">
+<div class="content-card"><div class="card-header"><h5>Upcoming classes</h5></div>{% for vc in upcoming_classes %}<div class="border-bottom p-3 d-flex justify-content-between flex-wrap gap-2">
+<div><strong>{{ vc.title }}</strong><div class="small">{{ vc.class_.name }} · {{ vc.subject.name if vc.subject else 'General' }} · {{ vc.teacher.user.full_name }}</div><div class="small text-muted">{{ vc.start_time.strftime('%a %d %b %Y, %H:%M') }} ({{ vc.duration }} min){% if vc.meeting_password %} · Password: {{ vc.meeting_password }}{% endif %}</div></div>
+<div class="d-flex gap-2 align-items-start">{% if (vc.start_time - now).total_seconds() < 900 %}<form method="post" target="_blank" action="{{ url_for('join_virtual_class', class_id=vc.id) }}">{{ m.csrf() }}<button class="btn btn-success">Join now</button></form>{% else %}<span class="small text-muted">Opens 15 min before</span>{% endif %}
+{% if current_user.role == 'admin' or (staff and vc.teacher.user_id == current_user.id) %}<form method="post" action="{{ url_for('cancel_virtual_class', class_id=vc.id) }}" data-confirm="Cancel this class?">{{ m.csrf() }}<button class="btn btn-outline-danger">Cancel</button></form>{% endif %}</div></div>{% else %}{{ m.empty('No upcoming virtual classes') }}{% endfor %}</div>
+{% if past_classes %}<div class="content-card"><div class="card-header"><h5>Past classes</h5></div><table class="table">{% for vc in past_classes %}<tr><td>{{ vc.title }}<br><small class="text-muted">{{ vc.class_.name }}, {{ vc.start_time.strftime('%d %b %Y, %H:%M') }}</small></td><td>{% if staff %}{{ vc.attendees.count() }} joined{% endif %}</td><td>{% if vc.recording_url %}<a href="{{ vc.recording_url }}" target="_blank" rel="noopener">Recording</a>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+</div>{% if staff %}<div class="col-lg-4 order-first order-lg-last"><div class="content-card"><div class="card-header"><h5>Schedule a class</h5></div><div class="card-body">{% if classes %}<form method="post" action="{{ url_for('create_virtual_class') }}">{{ m.csrf() }}
+{% set n = namespace(c=[], s=[], t=[]) %}{% for x in classes %}{% set n.c = n.c + [(x.id, x.name)] %}{% endfor %}{% for x in subjects %}{% set n.s = n.s + [(x.id, x.name)] %}{% endfor %}{% for x in teachers %}{% set n.t = n.t + [(x.id, x.user.full_name)] %}{% endfor %}
+{{ m.input('title', 'Title', attrs='maxlength=200') }}{{ m.select('class_id', 'Class', n.c) }}{{ m.select('subject_id', 'Subject', n.s, required=false, blank='General') }}{% if teachers %}{{ m.select('teacher_id', 'Teacher', n.t) }}{% endif %}{{ m.input('start_time', 'Starts', type='datetime-local') }}{{ m.input('duration', 'Minutes', 60, 'number', attrs='min=5 max=480') }}{{ m.select('platform', 'Platform', platforms) }}
+<div id="linkField">{{ m.input('meeting_url', 'Meeting link', type='url', required=false, attrs='placeholder=https://', help='From Zoom, Google Meet or Teams') }}</div><button class="btn btn-primary w-100">Schedule class</button></form>{% else %}{{ m.empty('You have no classes yet') }}{% endif %}</div></div></div>{% endif %}</div>
+{% endblock %}
+{% block extra_js %}
 <script>
-document.getElementById('scheduleClassForm')?.addEventListener('submit', function(e) {
-    e.preventDefault();
-    
-    const formData = new FormData(this);
-    
-    fetch('/virtual-class/create', {
-        method: 'POST',
-        body: formData
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            alert('Virtual class scheduled successfully!');
-            location.reload();
-        } else {
-            alert('Error: ' + data.error);
-        }
-    });
-});
+const platform = document.getElementById('f_platform');
+platform?.addEventListener('change', () => { document.getElementById('linkField').hidden = platform.value !== 'link'; });
 </script>
 {% endblock %}
